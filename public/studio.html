@@ -38,7 +38,11 @@
           <button data-v="working">Working</button>
           <button data-v="break">Break</button>
           <button data-v="offline">Offline</button>
+          <button data-v="custom">Custom</button>
         </div>
+        <label class="field hidden" id="customField">Your status (clients see this, even in discreet mode)
+          <input id="customStatus" maxlength="60" placeholder="e.g. At a convention until Friday" autocomplete="off" />
+        </label>
         <label class="field">Working on
           <select id="activeCard"></select>
         </label>

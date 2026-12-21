@@ -206,3 +206,31 @@ test("clients see the queue as blank slots plus their own place, and the descrip
   applyOp(s, { op: "updateCard", id: b.id, description: "x".repeat(5000) });
   assert.equal(b.description.length, 2000);
 });
+
+test("custom status shows the artist's own text, tidied and bounded", () => {
+  const s = studioWith(1);
+  const id = s.cards[0].id;
+  assert.throws(() => applyOp(s, { op: "setStudio", status: "custom" }), BoardError);
+  assert.throws(() => applyOp(s, { op: "setStudio", status: "custom", customStatus: " \n " }), BoardError);
+  assert.equal(s.meta.status, "offline");
+
+  applyOp(s, { op: "setStudio", status: "custom", customStatus: "  At a\nconvention\u202E <b>until</b> Friday " });
+  assert.equal(clientView(s, id).studio.status, "custom");
+  assert.equal(clientView(s, id).studio.statusText, "At a convention <b>until</b> Friday");
+  assert.throws(() => applyOp(s, { op: "setStudio", customStatus: "" }), BoardError);
+
+  applyOp(s, { op: "setStudio", customStatus: "\u{1D11E}".repeat(100) });
+  assert.equal(s.meta.customStatus, "\u{1D11E}".repeat(60));
+
+  // Remembered for next time, but not sent to clients while another status is on
+  applyOp(s, { op: "setStudio", status: "break" });
+  assert.ok(!("statusText" in clientView(s, id).studio));
+  applyOp(s, { op: "setStudio", status: "custom" });
+  assert.equal(clientView(s, id).studio.statusText.length, 120);
+
+  // Boards saved before custom statuses existed
+  delete s.meta.customStatus;
+  s.meta.status = "working";
+  applyOp(s, { op: "setStudio", status: "break" });
+  assert.throws(() => applyOp(s, { op: "setStudio", status: "custom" }), BoardError);
+});

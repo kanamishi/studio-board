@@ -8,7 +8,9 @@ export const DEFAULT_COLUMNS = [
   { id: "review", name: "Review", done: false },
   { id: "done", name: "Completed", done: true },
 ];
-export const STATUSES = ["offline", "working", "break"];
+// "custom" shows clients whatever the artist typed in meta.customStatus.
+export const STATUSES = ["offline", "working", "break", "custom"];
+const MAX_CUSTOM_STATUS = 60;
 const MAX_CARDS = 200;
 const MAX_COLUMNS = 12;
 const MAX_STAGES = 50;
@@ -29,6 +31,14 @@ export function safeEqual(a, b) {
   return diff === 0;
 }
 
+// One tidy line of text: no line breaks, control characters or invisible text-direction
+// overrides (which could scramble the words around it). Counts whole characters, so an
+// accent or symbol is never cut in half. Pages show it as plain text, never as HTML.
+const line = (v, max) =>
+  typeof v === "string"
+    ? [...v.slice(0, 1000).replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "").replace(/[\s\p{Cc}]+/gu, " ").trim()].slice(0, max).join("").trim()
+    : "";
+
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
 // A studio is one board. Boards made from an artist account have an owner (the
@@ -43,6 +53,7 @@ export function newStudio({ owner = null, artistName = "", name = "" } = {}, now
       adminKey: owner ? null : randomId(18),
       name: str(name, 60).trim() || "My board",
       status: "offline",
+      customStatus: "",
       stage: "",
       activeCardId: null,
       discreet: false,
@@ -123,8 +134,12 @@ export function applyOp(state, op, now = Date.now()) {
       if (op.name !== undefined) meta.name = str(op.name, 60).trim() || "My board";
       if (op.status !== undefined) {
         if (!STATUSES.includes(op.status)) throw new BoardError("Bad status");
-        meta.status = op.status;
       }
+      // The text is kept when switching to another status, so it can be picked again later.
+      const customStatus = op.customStatus !== undefined ? line(op.customStatus, MAX_CUSTOM_STATUS) : meta.customStatus || "";
+      if ((op.status ?? meta.status) === "custom" && !customStatus) throw new BoardError("Type your status first");
+      meta.customStatus = customStatus;
+      if (op.status !== undefined) meta.status = op.status;
       if (op.stage !== undefined) meta.stage = str(op.stage, 120);
       if (op.discreet !== undefined) meta.discreet = !!op.discreet;
       if (op.activeCardId !== undefined) {
@@ -327,7 +342,7 @@ export function clientView(state, cardId) {
   const { clientKey, read, ...pub } = card;
   return {
     // Clients see the artist's name, not the board's (boards are the artist's own filing).
-    studio: { name: m.artistName || m.name, status: m.status, activity, updatedAt: m.updatedAt },
+    studio: { name: m.artistName || m.name, status: m.status, ...(m.status === "custom" ? { statusText: m.customStatus } : {}), activity, updatedAt: m.updatedAt },
     live: m.live && m.streamCardId === cardId,
     // While incognito the artist sends no video at all; this only tells the page what to show.
     paused: !!(m.live && m.streamCardId === cardId && m.incognito),

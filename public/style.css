@@ -192,6 +192,8 @@ header.top::after {
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); flex: none; }
 .dot.working { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .dot.break { background: var(--warn); }
+.dot.custom { background: var(--accent); }
+.pill-text { max-width: min(260px, 60vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot.live { background: var(--live); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--live) 20%, transparent); } }
 
