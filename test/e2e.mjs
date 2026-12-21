@@ -86,6 +86,13 @@ const back = await artist.next((m) => m.t === "signal");
 assert.equal(back.from, viewerId);
 assert.equal(back.data.sdp.sdp, "ans");
 
+// Incognito: client is told to show the pause screen, and back
+artist.json({ t: "op", op: { op: "setIncognito", on: true } });
+cs = await client.next((m) => m.t === "state" && m.paused === true);
+assert.equal(cs.live, true);
+artist.json({ t: "op", op: { op: "setIncognito", on: false } });
+cs = await client.next((m) => m.t === "state" && m.paused === false);
+
 // Artist tab closing ends the stream
 artist.close();
 cs = await client.next((m) => m.t === "state" && m.live === false);

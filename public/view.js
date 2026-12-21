@@ -28,12 +28,14 @@ const sock = connect(studioId, { role: "client", cardId, key }, {
   },
 });
 
-function render({ studio, card, live: isLive }) {
+let paused = false;
+
+function render({ studio, card, live: isLive, paused: isPaused }) {
   document.title = `${card.title} · ${studio.name}`;
   $("studioName").textContent = studio.name;
 
   const label = { working: "Working", break: "On a break", offline: "Offline" }[studio.status];
-  $("statusPill").replaceChildren(el("span", { class: `dot ${isLive ? "live" : studio.status}` }), el("span", {}, label));
+  $("statusPill").replaceChildren(el("span", { class: `dot ${isLive && !isPaused ? "live" : studio.status}` }), el("span", {}, label));
 
   let activity;
   if (studio.status === "offline") activity = "Away from the studio";
@@ -59,8 +61,25 @@ function render({ studio, card, live: isLive }) {
   }
 
   live = isLive;
+  paused = !!isPaused;
   if (!live) hangUp();
-  $("overlay").textContent = live ? "Connecting to the live screen…" : "Not streaming right now ♡ When the artist shares their screen for your project, it will appear here on its own.";
+  $("overlay").textContent = !live
+    ? "Not streaming right now ♡ When the artist shares their screen for your project, it will appear here on its own."
+    : paused
+      ? "The artist paused the screen for a moment ♡ It will come back here on its own."
+      : "Connecting to the live screen…";
+  updatePlayer();
+}
+
+// The connection stays open while paused, so the picture returns instantly; we just cover it.
+function updatePlayer() {
+  const v = $("video");
+  const showing = !!(v.srcObject && live && !paused);
+  v.classList.toggle("hidden", !showing);
+  $("overlay").classList.toggle("hidden", showing);
+  $("liveTag").classList.toggle("hidden", !showing);
+  $("controls").classList.toggle("hidden", !showing);
+  if (!showing && document.pictureInPictureElement === v) document.exitPictureInPicture().catch(() => {});
 }
 
 $("noteForm").addEventListener("submit", (e) => {
@@ -71,20 +90,16 @@ $("noteForm").addEventListener("submit", (e) => {
 });
 
 // ---------- streaming (viewer side) ----------
+let pid = null; // which artist connection pc belongs to
+
 async function onSignal(data) {
   if (!data) return;
   try {
     if (data.sdp?.type === "offer") {
-      hangUp();
-      pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-      pc.onicecandidate = (e) => e.candidate && sock.send({ t: "signal", data: { candidate: e.candidate } });
-      pc.ontrack = (e) => showVideo(e.streams[0] || new MediaStream([e.track]));
-      pc.onconnectionstatechange = () => {
-        if (pc && ["failed", "closed"].includes(pc.connectionState)) hangUp();
-      };
+      // Same connection id = the artist is repairing a network blip: keep the connection.
+      if (!pc || data.pid !== pid || pc.signalingState !== "stable") newPeer(data.pid);
       await pc.setRemoteDescription(data.sdp);
-      // Ask the browser to keep latency minimal.
-      for (const r of pc.getReceivers()) if ("playoutDelayHint" in r) r.playoutDelayHint = 0;
+      lowLatency();
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       sock.send({ t: "signal", data: { sdp: pc.localDescription } });
@@ -96,26 +111,40 @@ async function onSignal(data) {
   }
 }
 
+function newPeer(id) {
+  hangUp();
+  pid = id;
+  const me = (pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: "max-bundle" }));
+  me.onicecandidate = (e) => e.candidate && sock.send({ t: "signal", data: { candidate: e.candidate } });
+  me.ontrack = (e) => { lowLatency(); showVideo(e.streams[0] || new MediaStream([e.track])); };
+  me.onconnectionstatechange = () => {
+    if (pc === me && ["failed", "closed"].includes(me.connectionState)) hangUp();
+  };
+}
+
+// Show frames as soon as they arrive instead of buffering for smoothness we don't need.
+function lowLatency() {
+  for (const r of pc?.getReceivers() || []) {
+    if ("jitterBufferTarget" in r) r.jitterBufferTarget = 0;
+    if ("playoutDelayHint" in r) r.playoutDelayHint = 0;
+  }
+}
+
 function showVideo(stream) {
   const v = $("video");
   v.srcObject = stream;
-  v.classList.remove("hidden");
-  $("overlay").classList.add("hidden");
-  $("liveTag").classList.remove("hidden");
-  $("controls").classList.remove("hidden");
+  updatePlayer();
   v.play().catch(() => {});
 }
 
 function hangUp() {
   if (pc) { pc.close(); pc = null; }
+  pid = null;
   const v = $("video");
   if (!v) return;
   if (document.pictureInPictureElement === v) document.exitPictureInPicture().catch(() => {});
   v.srcObject = null;
-  v.classList.add("hidden");
-  $("overlay").classList.remove("hidden");
-  $("liveTag").classList.add("hidden");
-  $("controls").classList.add("hidden");
+  updatePlayer();
 }
 
 $("pipBtn").addEventListener("click", () => {

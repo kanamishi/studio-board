@@ -156,7 +156,12 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 .player .overlay::before { content: "🎀"; font-size: 34px; font-style: normal; }
 .player .live-tag { position: absolute; top: 12px; left: 12px; }
 .player .controls { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
-.preview { width: 100%; max-height: 190px; border-radius: 14px; background: #2b1d24; border: 1.5px solid var(--line); }
+.preview { width: 100%; max-height: 190px; border-radius: 14px; background: #2b1d24; border: 1.5px solid var(--line); display: block; }
+.preview-wrap { position: relative; }
+.incognito-veil { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 12px; border-radius: 14px; background: rgba(43, 29, 36, .72); color: #fff; font-weight: 700; backdrop-filter: blur(6px); }
+.small-seg { max-width: 220px; }
+.small-seg button { padding: 5px 8px; font-size: 13px; }
+.btn.incognito[aria-pressed="true"] { background: #2b1d24; color: #fff; border-color: #2b1d24; }
 
 /* Drawer */
 .backdrop { position: fixed; inset: 0; background: #6b3a4b33; backdrop-filter: blur(2px); display: none; z-index: 10; }
