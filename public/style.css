@@ -1,7 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,500..600,100&family=Nunito:wght@400;600;700;800&display=swap");
 
 /* Soft coquette, kept sleek: cream and blush by default, a muted dark mode on [data-theme=dark].
-   Only two ornaments: a line-art bow and a lace edge, both SVG masks that take the theme colour. */
+   Only two ornaments: a gingham bow (img/bow.svg) and a lace edge (an SVG mask in the theme colour). */
 :root {
   --bg: #fbf6f7;
   --check: #eeb9cc17;        /* faint gingham */
@@ -142,8 +142,7 @@ header.top::after {
   background: var(--accent-soft); border: 1px solid var(--border);
 }
 .logo::after {
-  content: ""; position: absolute; inset: 13px 9px; background: var(--accent);
-  -webkit-mask: url(/img/bow.svg) center / contain no-repeat; mask: url(/img/bow.svg) center / contain no-repeat;
+  content: ""; position: absolute; inset: 11px 7px; background: url(/img/bow.svg) center / contain no-repeat;
 }
 .brand h1, .name-input {
   font-family: var(--display); font-size: 28px; font-weight: 600; margin: 0; line-height: 1.15; color: var(--text);
@@ -290,8 +289,8 @@ header.top::after {
 }
 /* line-art bow tied on the top edge */
 .hero::before {
-  content: ""; position: absolute; top: -24px; left: 50%; width: 68px; height: 48px; transform: translateX(-50%);
-  background: var(--accent); -webkit-mask: url(/img/bow.svg) center / contain no-repeat; mask: url(/img/bow.svg) center / contain no-repeat;
+  content: ""; position: absolute; top: -30px; left: 50%; width: 92px; height: 63px; transform: translateX(-50%);
+  background: url(/img/bow.svg) center / contain no-repeat; filter: drop-shadow(0 3px 4px #9b5a7826);
 }
 /* lace hem under the card */
 .hero::after {
