@@ -37,12 +37,13 @@ function render({ studio, card, queue, live: isLive, paused: isPaused }) {
   document.title = `${card.title} · ${studio.name}`;
   $("studioName").textContent = studio.name;
 
-  const label = { working: "Working", break: "On a break", offline: "Offline" }[studio.status];
-  $("statusPill").replaceChildren(el("span", { class: `dot ${isLive && !isPaused ? "live" : studio.status}` }), el("span", {}, label));
+  const label = { working: "Working", break: "On a break", offline: "Offline", custom: studio.statusText }[studio.status];
+  $("statusPill").replaceChildren(el("span", { class: `dot ${isLive && !isPaused ? "live" : studio.status}` }), el("span", { class: "pill-text" }, label));
 
   let activity;
   if (studio.status === "offline") activity = "Away from the studio";
   else if (studio.status === "break") activity = "Taking a short break";
+  else if (studio.status === "custom") activity = studio.statusText;
   else if (!studio.activity) activity = "In the studio";
   else if (studio.activity.yours) activity = studio.activity.stage ? `Working on your project: ${studio.activity.stage}` : "Working on your project";
   else activity = "Working on another project";

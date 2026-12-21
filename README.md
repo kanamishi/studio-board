@@ -3,11 +3,12 @@
 A work board for freelance artists with a private, low-latency live screen for clients.
 
 - **You** get a kanban board (Queue, In progress, Review, Completed) for client projects, with stages, due dates and a message thread per project.
-- **Each client** gets a private link to *their* project only. They see its progress, your status (working, on a break, offline, and the stage you're on when you're working on their project), and, when you share a window for their project, a live view of your screen.
+- **Each client** gets a private link to *their* project only. They see its progress, your status (working, on a break, offline or a short custom status you type yourself, and the stage you're on when you're working on their project), and, when you share a window for their project, a live view of your screen.
 - **Artist accounts.** You sign up with a username and password and log in from any device. Clients never need an account: they open their private link. Client links can be reset at any time from the project panel.
 - **Your name, not "My studio".** Clients see your artist name. Change it under **Account**.
 - **Several boards.** Keep separate boards (for example "Live2D commissions" and "Illustrations"), each with its own client projects. Board names are only shown to you.
 - **Live chat** with each client: a little message window on both pages, with pop-ups, a soft chime (can be muted), typing dots, "Seen" receipts and unread counts. Each project's chat is private to you and that client. Optional desktop alerts when the tab is in the background.
+- **Custom status.** Pick **Custom** and type up to 60 characters, for example "At a convention until Friday". Clients see it instead of Working, Break or Offline, and your last one is remembered.
 - **Discreet mode** hides what you're working on: clients only see "In the studio".
 
 Live video goes straight from your browser to the client's browser (WebRTC), so delay is usually well under a second and the server never handles video.
@@ -64,7 +65,7 @@ npm run test:e2e   # accounts, links, privacy between clients, stream signaling,
 ## Data model (other features build on this)
 
 - **Account** (Durable Object named `user:<username>`): `{ username, displayName, password: { salt, iterations, hash }, boards: [{ id, name, createdAt }], sessions: { sha256(token): { created, expires } }, lockouts: { sha256(ip): { failures, lockedUntil, last } } }`.
-- **Board / studio** (Durable Object named by board id): `{ meta: { id, owner, artistName, name, status, stage, activeCardId, discreet, live, streamCardId, adminKey }, cards: [...] }`. `owner` is the account username; `artistName` is copied from the account and pushed to every board when it changes; `name` is the board's own name (artist-only). `adminKey` is only set on boards from before accounts that haven't been added to one yet.
+- **Board / studio** (Durable Object named by board id): `{ meta: { id, owner, artistName, name, status, customStatus, stage, activeCardId, discreet, live, streamCardId, adminKey }, cards: [...] }`. `owner` is the account username; `artistName` is copied from the account and pushed to every board when it changes; `name` is the board's own name (artist-only). `adminKey` is only set on boards from before accounts that haven't been added to one yet.
 - **Card** = one client project, unchanged: `{ id, clientKey, title, tag, due, column, stages, notes, updatedAt }`.
 
 Artist page: `/studio#b=<board>`. The artist's websocket is accepted only when the worker has checked the session cookie and that the board belongs to that account. Client links: `/view#s=<board>&c=<project>&k=<client key>`. The keys sit after `#`, so they aren't sent in normal page requests or referrers.

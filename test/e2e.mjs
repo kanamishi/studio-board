@@ -144,6 +144,13 @@ artist.json({ t: "op", op: { op: "setStudio", status: "working", activeCardId: a
 cs = await client.next((m) => m.t === "state" && m.studio.status === "working");
 assert.deepEqual(cs.studio.activity, { yours: true, stage: "Hair physics" });
 
+// Custom status
+artist.json({ t: "op", op: { op: "setStudio", status: "custom", customStatus: "Sketching at the cafe" } });
+cs = await client.next((m) => m.t === "state" && m.studio.status === "custom");
+assert.equal(cs.studio.statusText, "Sketching at the cafe");
+artist.json({ t: "op", op: { op: "setStudio", status: "working" } });
+cs = await client.next((m) => m.t === "state" && m.studio.status === "working");
+
 // Signals are not relayed before going live
 artist.json({ t: "signal", to: viewerId, data: { sdp: { type: "offer", sdp: "x" } } });
 

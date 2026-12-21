@@ -53,6 +53,7 @@ renderAccount();
 let state = null; // { meta, cards, viewers, you }
 let openCardId = null;
 let filter = "";
+let editingCustom = false; // "Custom" was picked but no status has been typed yet
 
 const sock = connect(studioId, { role: "artist" }, {
   onMessage(msg) {
@@ -86,11 +87,13 @@ function render() {
   }
 
   const pill = $("statusPill");
-  const label = { working: "Working", break: "On a break", offline: "Offline" }[meta.status];
+  const label = { working: "Working", break: "On a break", offline: "Offline", custom: meta.customStatus }[meta.status];
   const liveLabel = meta.incognito ? "incognito" : "live";
-  pill.replaceChildren(el("span", { class: `dot ${meta.live && !meta.incognito ? "live" : meta.status}` }), el("span", {}, meta.live ? `${label} · ${liveLabel}` : label));
+  pill.replaceChildren(el("span", { class: `dot ${meta.live && !meta.incognito ? "live" : meta.status}` }), el("span", { class: "pill-text" }, meta.live ? `${label} · ${liveLabel}` : label));
 
-  for (const b of $("statusSeg").children) b.classList.toggle("on", b.dataset.v === meta.status);
+  for (const b of $("statusSeg").children) b.classList.toggle("on", b.dataset.v === (editingCustom ? "custom" : meta.status));
+  $("customField").classList.toggle("hidden", meta.status !== "custom" && !editingCustom);
+  if (document.activeElement !== $("customStatus")) $("customStatus").value = meta.customStatus || "";
   fillSelect($("activeCard"), cards, meta.activeCardId, "Nothing specific");
   if (document.activeElement !== $("stage")) $("stage").value = meta.stage;
   $("discreet").checked = meta.discreet;
@@ -440,7 +443,35 @@ $("newBoard").addEventListener("click", async () => {
   }
 });
 $("accountBtn").addEventListener("click", openAccount);
-$("statusSeg").addEventListener("click", (e) => { if (e.target.dataset.v) op({ op: "setStudio", status: e.target.dataset.v }); });
+$("statusSeg").addEventListener("click", (e) => {
+  const status = e.target.dataset.v;
+  if (!status || !state) return;
+  // Custom goes live right away with the last text used, or once something is typed.
+  editingCustom = status === "custom" && !state.meta.customStatus;
+  if (!editingCustom) op({ op: "setStudio", status });
+  render();
+  if (status === "custom") {
+    $("customField").classList.remove("hidden");
+    $("customStatus").focus();
+    $("customStatus").select();
+  }
+});
+$("customStatus").addEventListener("change", (e) => {
+  const text = e.target.value.trim();
+  if (!text) { e.target.value = state.meta.customStatus || ""; return; } // left empty: keep the last one
+  editingCustom = false;
+  op({ op: "setStudio", status: "custom", customStatus: text });
+});
+// Walked away without typing anything: show the real status again. The short wait keeps
+// the page from shifting under a click that is still in progress.
+$("customStatus").addEventListener("blur", () => {
+  if (editingCustom) setTimeout(() => {
+    if (!editingCustom || document.activeElement === $("customStatus")) return;
+    editingCustom = false;
+    render();
+  }, 250);
+});
+$("customStatus").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
 $("activeCard").addEventListener("change", (e) => op({ op: "setStudio", activeCardId: e.target.value || null }));
 $("stage").addEventListener("change", (e) => op({ op: "setStudio", stage: e.target.value }));
 $("stage").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
