@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import {
   applyOp,
   addNote,
+  markRead,
   artistView,
   clientView,
   newStudio,
@@ -325,11 +326,15 @@ export class Account extends DurableObject {
 }
 
 const AUTH_TIMEOUT_MS = 10_000;
+// Chat flood guard, per connection: at most CHAT_BURST messages per CHAT_WINDOW_MS.
+const CHAT_BURST = 12;
+const CHAT_WINDOW_MS = 10_000;
 
 export class Studio extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.state = null;
+    this.chatTimes = new Map(); // socket id -> recent send times (in memory only)
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get("state")) ?? null;
     });
@@ -475,6 +480,12 @@ export class Studio extends DurableObject {
   }
 
   async handleArtist(ws, a, msg) {
+    if (msg.t === "op" && msg.op?.op === "note") msg = { t: "chat", cardId: msg.op.id, text: msg.op.text };
+    if (msg.t === "chat" || msg.t === "typing" || msg.t === "read") {
+      const card = this.state.cards.find((c) => c.id === msg.cardId);
+      if (!card) throw new BoardError("Project not found");
+      return this.handleChat(ws, a, card, "artist", msg);
+    }
     if (msg.t === "op") {
       const oldName = this.state.meta.name;
       applyOp(this.state, msg.op);
@@ -502,13 +513,11 @@ export class Studio extends DurableObject {
   }
 
   async handleClient(ws, a, msg) {
-    if (msg.t === "note") {
+    if (msg.t === "note") msg = { t: "chat", text: msg.text };
+    if (msg.t === "chat" || msg.t === "typing" || msg.t === "read") {
       const card = this.state.cards.find((c) => c.id === a.cardId);
       if (!card) return;
-      addNote(card, "client", msg.text);
-      await this.save();
-      this.broadcast();
-      return;
+      return this.handleChat(ws, a, card, "client", msg);
     }
     if (msg.t === "signal") {
       const meta = this.state.meta;
@@ -516,6 +525,49 @@ export class Studio extends DurableObject {
       const artist = this.sockets().find(({ a: b }) => b.authed && b.role === "artist" && b.id === meta.streamerId);
       if (artist) send(artist.ws, { t: "signal", from: a.id, data: msg.data });
     }
+  }
+
+  // Chat between the artist and the client of one project. Only the artist and that
+  // project's clients ever receive its messages.
+  async handleChat(ws, a, card, from, msg) {
+    if (msg.t === "typing") {
+      this.sendToChat(card.id, from === "artist" ? "client" : "artist", { t: "typing", cardId: card.id, from });
+      return;
+    }
+    if (msg.t === "read") {
+      if (markRead(card, from)) {
+        await this.save();
+        this.broadcast();
+      }
+      return;
+    }
+    // msg.t === "chat"
+    if (!this.allowChat(a.id)) throw new BoardError("Slow down a little ♡");
+    const note = addNote(card, from, msg.text);
+    await this.save();
+    this.sendToChat(card.id, "both", { t: "chat", cardId: card.id, note, cardTitle: card.title });
+    this.broadcast();
+  }
+
+  // to: "artist", "client" or "both"
+  sendToChat(cardId, to, payload) {
+    for (const { ws, a } of this.sockets()) {
+      if (!a.authed) continue;
+      if (a.role === "artist" && to !== "client") send(ws, payload);
+      else if (a.role === "client" && a.cardId === cardId && to !== "artist") {
+        const { cardTitle, ...forClient } = payload; // clients already know their project
+        send(ws, forClient);
+      }
+    }
+  }
+
+  allowChat(socketId) {
+    const now = Date.now();
+    const times = (this.chatTimes.get(socketId) || []).filter((t) => now - t < CHAT_WINDOW_MS);
+    if (times.length >= CHAT_BURST) return false;
+    times.push(now);
+    this.chatTimes.set(socketId, times);
+    return true;
   }
 
   kickStaleClients() {
@@ -550,6 +602,7 @@ export class Studio extends DurableObject {
     }
     // getWebSockets() may still include the closing socket; mark it so it is skipped.
     ws.serializeAttachment({ ...a, authed: false });
+    this.chatTimes.delete(a.id);
     this.broadcast();
   }
 }

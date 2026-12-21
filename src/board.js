@@ -38,6 +38,7 @@ export function newStudio({ owner = null, artistName = "", name = "" } = {}, now
       activeCardId: null,
       discreet: false,
       live: false,
+      incognito: false,
       streamCardId: null,
       updatedAt: now,
     },
@@ -95,6 +96,11 @@ export function applyOp(state, op, now = Date.now()) {
         meta.live = false;
         meta.streamCardId = null;
       }
+      break;
+    }
+    case "setIncognito": {
+      // Hides the live screen from every client. Kept on until the artist turns it off.
+      meta.incognito = !!op.on;
       break;
     }
     case "createCard": {
@@ -170,12 +176,34 @@ export function applyOp(state, op, now = Date.now()) {
   return state;
 }
 
+// Adds a chat message to a project. Returns the stored message.
 export function addNote(card, from, text, now = Date.now()) {
   const t = str(text, 1000).trim();
   if (!t) throw new BoardError("Empty note");
-  card.notes.push({ from, text: t, at: now });
+  const note = { id: randomId(6), from, text: t, at: now };
+  card.notes.push(note);
   if (card.notes.length > MAX_NOTES) card.notes.splice(0, card.notes.length - MAX_NOTES);
   card.updatedAt = now;
+  // Writing in a chat means you've read it.
+  markRead(card, from, now);
+  return note;
+}
+
+// Remembers when the artist or the client last read a project's chat.
+// Returns true if anything changed (so callers can skip a save).
+export function markRead(card, who, now = Date.now()) {
+  if (who !== "artist" && who !== "client") return false;
+  card.read ??= { artist: 0, client: 0 };
+  const last = card.notes[card.notes.length - 1];
+  if (!last || card.read[who] >= last.at) return false;
+  card.read[who] = Math.max(now, last.at);
+  return true;
+}
+
+// How many messages from the other side `who` has not read yet.
+export function unreadFor(card, who) {
+  const since = card.read?.[who] ?? 0;
+  return card.notes.filter((n) => n.from !== who && n.at > since).length;
 }
 
 export function progress(card) {
@@ -187,7 +215,15 @@ export function progress(card) {
 // What the artist sees: everything except the admin key.
 export function artistView(state) {
   const { adminKey, ...meta } = state.meta;
-  return { meta, cards: state.cards.map((c) => ({ ...c, progress: progress(c) })) };
+  return {
+    meta,
+    cards: state.cards.map((c) => ({
+      ...c,
+      progress: progress(c),
+      unread: unreadFor(c, "artist"),
+      seenByClient: c.read?.client ?? 0,
+    })),
+  };
 }
 
 // What one client sees: their own card and a filtered studio status. No other client's data.
@@ -199,11 +235,13 @@ export function clientView(state, cardId) {
   if (!m.discreet && m.status === "working" && m.activeCardId) {
     activity = m.activeCardId === cardId ? { yours: true, stage: m.stage } : { yours: false };
   }
-  const { clientKey, ...pub } = card;
+  const { clientKey, read, ...pub } = card;
   return {
     // Clients see the artist's name, not the board's (boards are the artist's own filing).
     studio: { name: m.artistName || m.name, status: m.status, activity, updatedAt: m.updatedAt },
     live: m.live && m.streamCardId === cardId,
-    card: { ...pub, progress: progress(card) },
+    // While incognito the artist sends no video at all; this only tells the page what to show.
+    paused: !!(m.live && m.streamCardId === cardId && m.incognito),
+    card: { ...pub, progress: progress(card), unread: unreadFor(card, "client"), seenByArtist: read?.artist ?? 0 },
   };
 }

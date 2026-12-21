@@ -1,4 +1,5 @@
-import { connect, hashParams, el, toast, copy, ago, fmtDate, COLUMN_LABELS, renderNotes, ICE_SERVERS } from "/common.js";
+import { connect, hashParams, el, toast, copy, ago, fmtDate, COLUMN_LABELS, ICE_SERVERS } from "/common.js";
+import { createChat } from "/chat.js";
 
 // ---------- account and board ----------
 const $ = (id) => document.getElementById(id);
@@ -59,7 +60,9 @@ const sock = connect(studioId, { role: "artist" }, {
       state = msg;
       render();
       syncPeers();
-    } else if (msg.t === "signal") onSignal(msg.from, msg.data);
+    } else if (msg.t === "chat") chat.onMessage(msg);
+    else if (msg.t === "typing") chat.onTyping(msg);
+    else if (msg.t === "signal") onSignal(msg.from, msg.data);
     else if (msg.t === "error") toast(msg.error);
   },
   onStatus(s, reason) {
@@ -68,6 +71,7 @@ const sock = connect(studioId, { role: "artist" }, {
   },
 });
 const op = (o) => sock.send({ t: "op", op: o });
+const chat = createChat({ role: "artist", send: sock.send });
 
 const clientLink = (card) => `${location.origin}/view#s=${studioId}&c=${card.id}&k=${card.clientKey}`;
 
@@ -83,7 +87,8 @@ function render() {
 
   const pill = $("statusPill");
   const label = { working: "Working", break: "On a break", offline: "Offline" }[meta.status];
-  pill.replaceChildren(el("span", { class: `dot ${meta.live ? "live" : meta.status}` }), el("span", {}, meta.live ? `${label} · live` : label));
+  const liveLabel = meta.incognito ? "incognito" : "live";
+  pill.replaceChildren(el("span", { class: `dot ${meta.live && !meta.incognito ? "live" : meta.status}` }), el("span", {}, meta.live ? `${label} · ${liveLabel}` : label));
 
   for (const b of $("statusSeg").children) b.classList.toggle("on", b.dataset.v === meta.status);
   fillSelect($("activeCard"), cards, meta.activeCardId, "Nothing specific");
@@ -94,6 +99,7 @@ function render() {
   renderStreamInfo();
   renderBoard();
   if (openCardId) updateDrawer();
+  chat.update(cards.map((c) => ({ id: c.id, title: c.title, notes: c.notes, unread: c.unread, seen: c.seenByClient })));
 }
 
 function fillSelect(select, cards, value, emptyLabel) {
@@ -113,15 +119,18 @@ function viewersOf(cardId) {
 function renderStreamInfo() {
   const info = $("streamInfo");
   const m = state.meta;
+  let text;
   if (sharing && m.live && m.streamerId === state.you) {
     const card = state.cards.find((c) => c.id === m.streamCardId);
     const n = viewersOf(m.streamCardId);
-    info.textContent = `Live for "${card?.title}" · ${n ? `${n} watching` : "nobody watching yet"}`;
+    text = `Live for "${card?.title}" · ${n ? `${n} watching` : "nobody watching yet"}`;
   } else if (m.live) {
-    info.textContent = "Streaming from another tab or device.";
+    text = "Streaming from another tab or device.";
   } else {
-    info.textContent = "Only the client of the chosen project can watch.";
+    text = "Only the client of the chosen project can watch.";
   }
+  if (m.incognito) text += m.live ? " · Incognito is on, so they see a pause screen." : " · Incognito is on: turn it off when you want them to see.";
+  info.textContent = text;
 }
 
 function renderBoard() {
@@ -141,8 +150,6 @@ function renderBoard() {
 function cardEl(card) {
   const m = state.meta;
   const watching = viewersOf(card.id);
-  const lastClientNote = [...card.notes].reverse().find((n) => n.from === "client");
-  const unread = card.notes.length && card.notes[card.notes.length - 1].from === "client";
   const node = el("div", { class: "card" + (m.activeCardId === card.id ? " active" : ""), draggable: "true", "data-id": card.id },
     card.tag && el("span", { class: "tag" }, card.tag),
     el("div", { class: "title" }, card.title),
@@ -152,10 +159,12 @@ function cardEl(card) {
       el("span", {}, `${card.progress}%`)),
     el("div", { class: "meta" },
       el("span", {}, card.due ? `Due ${fmtDate(card.due)}` : `Updated ${ago(card.updatedAt)}`),
-      watching ? el("span", { class: "badge" }, `● ${watching} watching`) : unread ? el("span", { class: "badge" }, "New message") : lastClientNote ? el("span", {}, "💬") : null),
+      watching ? el("span", { class: "badge" }, `● ${watching} watching`) : null),
     el("div", { class: "actions" },
       el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); copy(clientLink(card), "Client link copied"); } }, "Copy client link"),
-      el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); openDrawer(card.id); } }, "Open"))
+      el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); openDrawer(card.id); } }, "Open"),
+      el("button", { class: "btn small" + (card.unread ? " primary" : ""), title: "Chat with this client", onclick: (e) => { e.stopPropagation(); chat.open(card.id); } },
+        card.unread ? `💌 ${card.unread} new` : "💬 Chat"))
   );
   node.addEventListener("dblclick", () => openDrawer(card.id));
   node.addEventListener("dragstart", (e) => {
@@ -209,14 +218,8 @@ function openDrawer(id) {
         input.value = "";
       } }, el("input", { name: "stage", maxlength: 80, placeholder: "Add a stage, e.g. Sketch" }), el("button", { class: "btn" }, "Add"))),
     el("div", { class: "stack" },
-      el("h2", {}, "Messages with this client"),
-      el("div", { class: "notes", id: "dNotes" }),
-      el("form", { class: "row", style: "flex-wrap:nowrap", onsubmit: (e) => {
-        e.preventDefault();
-        const input = e.target.elements.note;
-        if (input.value.trim()) op({ op: "note", id, text: input.value });
-        input.value = "";
-      } }, el("input", { name: "note", maxlength: 1000, placeholder: "Write to the client…" }), el("button", { class: "btn" }, "Send"))),
+      el("h2", {}, "Chat"),
+      el("div", {}, el("button", { class: "btn", id: "dChat", onclick: () => { closeDrawer(); chat.open(id); } }, "💬 Chat with this client"))),
     el("div", { class: "stack" },
       el("h2", {}, "Client link"),
       el("div", { class: "row" },
@@ -250,7 +253,7 @@ function updateDrawer() {
         el("button", { class: "x", title: "Remove stage", onclick: (e) => { e.preventDefault(); op({ op: "removeStage", id: card.id, stageId: s.id }); } }, "✕")))
   );
   if (!card.stages.length) $("dStages").append(el("div", { class: "muted small" }, "No stages yet. Progress is based on finished stages."));
-  renderNotes($("dNotes"), card.notes, "artist");
+  $("dChat").textContent = card.unread ? `💌 Chat with this client · ${card.unread} new` : "💬 Chat with this client";
 }
 
 function closeDrawer() {
@@ -324,7 +327,7 @@ function openAccount() {
 
 // ---------- controls ----------
 $("backdrop").addEventListener("click", closeDrawer);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("drawer").classList.contains("open")) closeDrawer(); });
 $("boardSelect").addEventListener("change", (e) => {
   if (sharing && !confirm("Switching boards stops your live screen. Switch anyway?")) return renderAccount();
   location.hash = `b=${e.target.value}`;
@@ -361,19 +364,73 @@ let sharing = null; // MediaStream
 let streamConfirmed = false; // server has acknowledged this tab as the streamer
 const peers = new Map(); // viewerId -> RTCPeerConnection
 
+// Two presets. Both cap the capture size: encoding a full 4K screen is the main cause of lag.
+const QUALITY = {
+  smooth: { hint: "motion", degradation: "maintain-framerate", width: 1920, height: 1080, fps: 30, bitrate: 4_000_000 },
+  sharp: { hint: "detail", degradation: "maintain-resolution", width: 2560, height: 1440, fps: 30, bitrate: 6_000_000 },
+};
+let quality = localStorage.getItem("streamQuality") === "sharp" ? "sharp" : "smooth";
+const preset = () => QUALITY[quality];
+const incognito = () => !!state?.meta.incognito;
+let incognitoLocal = null; // set on click so frames stop before the server answers
+
+$("qualitySeg").addEventListener("click", async (e) => {
+  const v = e.target.dataset.v;
+  if (!v || v === quality) return;
+  quality = v;
+  localStorage.setItem("streamQuality", v);
+  renderStreamControls();
+  if (!sharing) return;
+  const track = sharing.getVideoTracks()[0];
+  const p = preset();
+  if ("contentHint" in track) track.contentHint = p.hint;
+  await track.applyConstraints(captureConstraints(p)).catch(() => {});
+  for (const pc of peers.values()) for (const s of pc.getSenders()) tuneSender(s);
+});
+
+$("incognitoBtn").addEventListener("click", () => {
+  const on = !(incognitoLocal ?? incognito());
+  incognitoLocal = on;
+  applyIncognito(); // stop or resume frames right away, on this device
+  op({ op: "setIncognito", on });
+  renderStreamControls();
+});
+
+function captureConstraints(p) {
+  return { width: { max: p.width }, height: { max: p.height }, frameRate: { ideal: p.fps, max: p.fps } };
+}
+
+function renderStreamControls() {
+  const hidden = incognitoLocal ?? incognito();
+  for (const b of $("qualitySeg").children) b.classList.toggle("on", b.dataset.v === quality);
+  const btn = $("incognitoBtn");
+  btn.setAttribute("aria-pressed", String(hidden));
+  btn.textContent = hidden ? "👀 Show my screen again" : "🙈 Go incognito";
+  $("incognitoVeil").classList.toggle("hidden", !hidden);
+}
+
+// While incognito, every client connection sends nothing (no frames leave this computer),
+// but stays open so the picture comes back instantly.
+function applyIncognito() {
+  if (!sharing) return;
+  const track = (incognitoLocal ?? incognito()) ? null : sharing.getVideoTracks()[0];
+  for (const pc of peers.values()) for (const s of pc.getSenders()) if (s.track !== track) s.replaceTrack(track).catch(() => {});
+}
+
 $("shareBtn").addEventListener("click", async () => {
   const cardId = $("streamCard").value;
   if (!cardId) return toast("Create a project first");
+  const p = preset();
   try {
-    sharing = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 } }, audio: false });
+    sharing = await navigator.mediaDevices.getDisplayMedia({ video: captureConstraints(p), audio: false });
   } catch {
     return; // user cancelled the picker
   }
   const track = sharing.getVideoTracks()[0];
-  if ("contentHint" in track) track.contentHint = "detail";
+  if ("contentHint" in track) track.contentHint = p.hint;
   track.addEventListener("ended", stopSharing);
   $("preview").srcObject = sharing;
-  $("preview").classList.remove("hidden");
+  $("previewWrap").classList.remove("hidden");
   $("shareBtn").classList.add("hidden");
   $("stopBtn").classList.remove("hidden");
   $("streamCard").disabled = true;
@@ -390,7 +447,7 @@ function stopSharing(tellServer = true) {
   for (const pc of peers.values()) pc.close();
   peers.clear();
   $("preview").srcObject = null;
-  $("preview").classList.add("hidden");
+  $("previewWrap").classList.add("hidden");
   $("shareBtn").classList.remove("hidden");
   $("stopBtn").classList.add("hidden");
   $("streamCard").disabled = false;
@@ -401,6 +458,8 @@ function stopSharing(tellServer = true) {
 // Keep one peer connection per client watching the streamed project.
 function syncPeers() {
   const m = state.meta;
+  if (incognitoLocal !== null && incognitoLocal === !!m.incognito) incognitoLocal = null; // server caught up
+  renderStreamControls();
   const iAmStreaming = sharing && m.live && m.streamerId === state.you;
   if (iAmStreaming) streamConfirmed = true;
   else if (sharing && streamConfirmed) {
@@ -411,38 +470,73 @@ function syncPeers() {
   const wanted = new Set(iAmStreaming ? state.viewers.filter((v) => v.cardId === m.streamCardId).map((v) => v.id) : []);
   for (const [id, pc] of peers) if (!wanted.has(id)) { pc.close(); peers.delete(id); }
   for (const id of wanted) if (!peers.has(id)) startPeer(id);
+  applyIncognito(); // also follows a change made from another tab
+}
+
+async function tuneSender(sender) {
+  try {
+    const p = preset();
+    const params = sender.getParameters();
+    params.degradationPreference = p.degradation;
+    params.encodings = params.encodings?.length ? params.encodings : [{}];
+    params.encodings[0].maxBitrate = p.bitrate;
+    params.encodings[0].maxFramerate = p.fps;
+    params.encodings[0].networkPriority = params.encodings[0].priority = "high";
+    await sender.setParameters(params);
+  } catch {}
+}
+
+// Ask for a fast start (Chrome/Edge): without this the browser begins around 300 kbps and the
+// first seconds look blurry while it ramps up.
+function fastStart(sdp) {
+  return sdp.replace(/a=fmtp:(\d+) (.*)/g, (line, pt, rest) =>
+    /x-google-/.test(rest) || !new RegExp(`a=rtpmap:${pt} (VP8|VP9|H264|AV1)/`).test(sdp)
+      ? line
+      : `a=fmtp:${pt} ${rest};x-google-start-bitrate=1500;x-google-min-bitrate=300`
+  );
 }
 
 async function startPeer(viewerId) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: "max-bundle" });
+  pc.pid = Math.random().toString(36).slice(2); // lets the viewer tell a restart from a new connection
   peers.set(viewerId, pc);
   const track = sharing.getVideoTracks()[0];
   const sender = pc.addTrack(track, sharing);
+  if (incognitoLocal ?? incognito()) await sender.replaceTrack(null);
   pc.onicecandidate = (e) => e.candidate && sock.send({ t: "signal", to: viewerId, data: { candidate: e.candidate } });
+  let restartTimer = null;
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "failed" && peers.get(viewerId) === pc) {
+    if (peers.get(viewerId) !== pc) return;
+    if (pc.connectionState === "disconnected") {
+      // Often a short network blip: try an ICE restart before tearing down.
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => pc.connectionState === "disconnected" && negotiate(pc, viewerId, true), 2000);
+    } else if (pc.connectionState === "failed") {
       pc.close();
       peers.delete(viewerId);
-      setTimeout(() => state && syncPeers(), 1000); // retry
+      setTimeout(() => state && syncPeers(), 1000); // start over
     }
   };
+  await tuneSender(sender);
+  await negotiate(pc, viewerId, false);
+}
+
+async function negotiate(pc, viewerId, iceRestart) {
   try {
-    const params = sender.getParameters();
-    params.degradationPreference = "maintain-resolution";
-    params.encodings = params.encodings?.length ? params.encodings : [{}];
-    params.encodings[0].maxBitrate = 4_000_000;
-    await sender.setParameters(params);
-  } catch {}
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  sock.send({ t: "signal", to: viewerId, data: { sdp: pc.localDescription } });
+    const offer = await pc.createOffer({ iceRestart });
+    await pc.setLocalDescription(offer);
+    sock.send({ t: "signal", to: viewerId, data: { sdp: pc.localDescription, pid: pc.pid } });
+  } catch (err) {
+    console.warn("offer error", err);
+  }
 }
 
 async function onSignal(from, data) {
   const pc = peers.get(from);
   if (!pc || !data) return;
   try {
-    if (data.sdp) await pc.setRemoteDescription(data.sdp);
+    // The sender reads its bitrate hints from the answer, so add them there.
+    if (data.sdp?.type === "answer") await pc.setRemoteDescription({ type: "answer", sdp: fastStart(data.sdp.sdp) });
     else if (data.candidate) await pc.addIceCandidate(data.candidate);
   } catch (err) {
     console.warn("signal error", err);

@@ -7,6 +7,7 @@
   <title>Studio</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/chat.css" />
 </head>
 <body>
   <div class="wrap">
@@ -39,7 +40,7 @@
       </div>
     </section>
 
-    <section class="grid2">
+    <section>
       <div class="panel stack" id="cardPanel">
         <h2>Your project</h2>
         <span class="tag hidden" id="cTag"></span>
@@ -48,14 +49,6 @@
         <div class="bar"><i id="cBar" style="width:0"></i></div>
         <div class="muted small" id="cProgress"></div>
         <div class="stages" id="cStages"></div>
-      </div>
-      <div class="panel stack">
-        <h2>Messages</h2>
-        <div class="notes" id="notes"></div>
-        <form class="row" style="flex-wrap:nowrap" id="noteForm">
-          <input name="note" maxlength="1000" placeholder="Leave a message for the artist…" />
-          <button class="btn primary">Send</button>
-        </form>
       </div>
     </section>
   </div>
