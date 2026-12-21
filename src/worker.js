@@ -67,7 +67,16 @@ async function readJson(request) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith("/api/")) {
+      // Pages opened on an old address move to the main one (the #… part of links
+      // is kept by the browser). API and live connections still answer everywhere,
+      // so pages that are already open keep working.
+      const home = env.CANONICAL_ORIGIN;
+      if (home && url.origin !== home && !url.hostname.match(/^(localhost|127\.0\.0\.1)$/) && request.method === "GET") {
+        return Response.redirect(home + url.pathname + url.search, 301);
+      }
+      return env.ASSETS.fetch(request);
+    }
     try {
       return await api(request, env, url);
     } catch (err) {
