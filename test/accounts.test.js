@@ -8,6 +8,8 @@ import {
   parseSessionCookie,
   sessionCookie,
   lockoutUntil,
+  addFailure,
+  lockedFor,
   publicAccount,
   AccountError,
 } from "../src/accounts.js";
@@ -67,4 +69,14 @@ test("owned boards have no admin key and clients see the artist's name", () => {
   const legacy = newStudio();
   assert.ok(legacy.meta.adminKey.length > 20);
   assert.equal(legacy.meta.owner, null);
+});
+
+test("lockouts are per visitor, so strangers can't lock out the artist", () => {
+  let l = {};
+  for (let i = 0; i < 5; i++) l = addFailure(l, "stranger", 1000);
+  assert.ok(lockedFor(l, "stranger", 1000) > 0);
+  assert.equal(lockedFor(l, "artist", 1000), 0);
+  // forgotten after a day
+  l = addFailure(l, "other", 1000 + 25 * 3600_000);
+  assert.equal(l.stranger, undefined);
 });

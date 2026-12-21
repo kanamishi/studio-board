@@ -32,6 +32,14 @@ This deploys two Workers: `studio-board` (the app and all its data) and `request
 
 Had a studio from before accounts? Log in and open its old artist link (or paste it under **Account → Add a board from an old artist link**). It joins your account and the old link stops working.
 
+## Security
+
+- Passwords are hashed (PBKDF2); session cookies are HttpOnly, Secure, SameSite=Lax and stored hashed.
+- Wrong passwords lock out the visitor's address (not the account), so strangers can't lock an artist out.
+- Logins (10 a minute) and sign-ups (5 a minute) are rate-limited per address with Cloudflare's rate limiting binding.
+- Chat is limited to 12 messages per 10 seconds per project side, even across reconnects, and boards stop accepting chat before they reach Cloudflare's storage limit.
+- Every page is sent with a strict Content-Security-Policy (only our own scripts), no framing, no referrer, and camera/mic/location turned off.
+
 ## Tests
 
 ```sh
@@ -55,7 +63,7 @@ npm run test:e2e   # accounts, links, privacy between clients, stream signaling,
 
 ## Data model (other features build on this)
 
-- **Account** (Durable Object named `user:<username>`): `{ username, displayName, password: { salt, iterations, hash }, boards: [{ id, name, createdAt }], sessions: { sha256(token): { created, expires } }, failures, lockedUntil }`.
+- **Account** (Durable Object named `user:<username>`): `{ username, displayName, password: { salt, iterations, hash }, boards: [{ id, name, createdAt }], sessions: { sha256(token): { created, expires } }, lockouts: { sha256(ip): { failures, lockedUntil, last } } }`.
 - **Board / studio** (Durable Object named by board id): `{ meta: { id, owner, artistName, name, status, stage, activeCardId, discreet, live, streamCardId, adminKey }, cards: [...] }`. `owner` is the account username; `artistName` is copied from the account and pushed to every board when it changes; `name` is the board's own name (artist-only). `adminKey` is only set on boards from before accounts that haven't been added to one yet.
 - **Card** = one client project, unchanged: `{ id, clientKey, title, tag, due, column, stages, notes, updatedAt }`.
 

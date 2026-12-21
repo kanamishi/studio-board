@@ -1,6 +1,6 @@
 @import url("https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600&family=Nunito:wght@400;600;700;800&display=swap");
 
-/* Pastel pixel desktop: lavender sky, soft windows with title bars, little clouds and sparkles. */
+/* Pastel pixel desktop: lavender sky and soft windows with title bars. */
 :root {
   --sky: #b9abf0;
   --sky-2: #c8bdf5;
@@ -40,27 +40,8 @@ body {
   background-repeat: repeat, no-repeat;
   overflow-x: hidden;
 }
-/* drifting clouds + a winged heart, behind everything */
-body::before, body::after {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  image-rendering: pixelated; background-repeat: no-repeat;
-}
-body::before {
-  background-image: url(/img/cloud.svg), url(/img/cloud.svg), url(/img/cloud.svg), url(/img/wingheart.svg);
-  background-size: 96px auto, 128px auto, 80px auto, 100px auto;
-  background-position: 2% 24%, 99% 64%, 72% 97%, 98% 30%;
-  animation: drift 26s ease-in-out infinite alternate;
-  opacity: .9;
-}
-body::after {
-  background-image: url(/img/sparkle.svg), url(/img/sparkle.svg), url(/img/sparkle.svg), url(/img/heart.svg), url(/img/heart.svg);
-  background-size: 30px, 22px, 26px, 20px, 16px;
-  background-position: 12% 82%, 46% 4%, 86% 88%, 2% 52%, 60% 97%;
-  animation: twinkle 3.2s steps(2, end) infinite;
-}
-@keyframes drift { to { background-position: 5% 21%, 96% 60%, 66% 95%, 96% 26%; } }
-@keyframes twinkle { 50% { opacity: .45; } }
 .wrap, .center { position: relative; z-index: 1; }
+@keyframes twinkle { 50% { opacity: .45; } }
 
 ::selection { background: var(--accent-2); }
 a { color: #c2508a; }
