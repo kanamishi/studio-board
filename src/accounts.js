@@ -110,6 +110,26 @@ export function lockoutUntil(failures, now = Date.now()) {
   return now + minutes * 60_000;
 }
 
+// Lockouts are counted per visitor (hashed IP address), not per account, so a
+// stranger typing wrong passwords locks out only themselves, never the artist.
+const LOCKOUT_FORGET_MS = 24 * 3600_000;
+const MAX_LOCKOUT_ENTRIES = 500;
+
+export function lockedFor(lockouts, who, now = Date.now()) {
+  const e = lockouts?.[who];
+  return e && e.lockedUntil > now ? e.lockedUntil - now : 0;
+}
+
+// Returns a new lockouts object with one more failure for `who`.
+export function addFailure(lockouts, who, now = Date.now()) {
+  const fresh = Object.entries(lockouts || {}).filter(([, e]) => now - e.last < LOCKOUT_FORGET_MS);
+  const map = Object.fromEntries(fresh);
+  const failures = (map[who]?.failures ?? 0) + 1;
+  map[who] = { failures, lockedUntil: lockoutUntil(failures, now), last: now };
+  const keep = Object.entries(map).sort((a, b) => b[1].last - a[1].last).slice(0, MAX_LOCKOUT_ENTRIES);
+  return Object.fromEntries(keep);
+}
+
 // The account record as the artist's own browser sees it. No hashes, no keys.
 export function publicAccount(acc) {
   return {

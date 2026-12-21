@@ -21,8 +21,9 @@ import {
   cleanBoardName,
   cleanDisplayName,
   clearSessionCookie,
+  addFailure,
   hashPassword,
-  lockoutUntil,
+  lockedFor,
   newSessionToken,
   parseSessionCookie,
   publicAccount,
@@ -48,6 +49,51 @@ async function callDO(stub, path, body) {
   return { ok: res.ok, status: res.status, data };
 }
 
+// Browser safety rules for every page: only our own scripts run, nothing can
+// frame the pages, no camera/mic/location, and links never leak the page address.
+const SECURITY_HEADERS = {
+  "Content-Security-Policy": [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join("; "),
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=(self)",
+  "Cross-Origin-Opener-Policy": "same-origin",
+};
+
+function withSecurityHeaders(res) {
+  if (res.status === 101) return res; // websocket upgrades pass through untouched
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+  return out;
+}
+
+// The visitor's address as Cloudflare saw it (it can't be faked from outside).
+const clientIp = (request) => request.headers.get("CF-Connecting-IP") || "local";
+
+// Per-visitor limits on logging in and signing up (Cloudflare rate limiting).
+// Missing bindings (older setups) just skip the check.
+async function tooFast(limiter, key) {
+  if (!limiter) return false;
+  try {
+    const { success } = await limiter.limit({ key });
+    return !success;
+  } catch {
+    return false;
+  }
+}
+
 // Requests that change things must come from our own pages (stops other sites
 // from using a logged-in artist's cookie).
 function sameOrigin(request, url) {
@@ -67,24 +113,28 @@ async function readJson(request) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith("/api/")) {
-      // Pages opened on an old address move to the main one (the #… part of links
-      // is kept by the browser). API and live connections still answer everywhere,
-      // so pages that are already open keep working.
-      const home = env.CANONICAL_ORIGIN;
-      if (home && url.origin !== home && !url.hostname.match(/^(localhost|127\.0\.0\.1)$/) && request.method === "GET") {
-        return Response.redirect(home + url.pathname + url.search, 301);
-      }
-      return env.ASSETS.fetch(request);
-    }
-    try {
-      return await api(request, env, url);
-    } catch (err) {
-      if (err instanceof AccountError) return json({ error: err.message }, err.status);
-      throw err;
-    }
+    return withSecurityHeaders(await route(request, env, url));
   },
 };
+
+async function route(request, env, url) {
+  if (!url.pathname.startsWith("/api/")) {
+    // Pages opened on an old address move to the main one (the #… part of links
+    // is kept by the browser). API and live connections still answer everywhere,
+    // so pages that are already open keep working.
+    const home = env.CANONICAL_ORIGIN;
+    if (home && url.origin !== home && !url.hostname.match(/^(localhost|127\.0\.0\.1)$/) && request.method === "GET") {
+      return Response.redirect(home + url.pathname + url.search, 301);
+    }
+    return env.ASSETS.fetch(request);
+  }
+  try {
+    return await api(request, env, url);
+  } catch (err) {
+    if (err instanceof AccountError) return json({ error: err.message }, err.status);
+    throw err;
+  }
+}
 
 async function api(request, env, url) {
   const path = url.pathname;
@@ -110,6 +160,9 @@ async function api(request, env, url) {
   if (method !== "GET" && !sameOrigin(request, url)) return json({ error: "Bad origin" }, 403);
 
   if (path === "/api/signup" && method === "POST") {
+    if (await tooFast(env.SIGNUP_LIMIT, clientIp(request))) {
+      return json({ error: "Too many new accounts from here. Wait a minute and try again." }, 429);
+    }
     const body = await readJson(request);
     const username = checkUsername(body.username);
     checkPassword(body.password);
@@ -123,6 +176,9 @@ async function api(request, env, url) {
   }
 
   if (path === "/api/login" && method === "POST") {
+    if (await tooFast(env.LOGIN_LIMIT, clientIp(request))) {
+      return json({ error: "Too many tries. Wait a minute and try again." }, 429);
+    }
     const body = await readJson(request);
     let username;
     try {
@@ -130,7 +186,7 @@ async function api(request, env, url) {
     } catch {
       return json({ error: "Wrong username or password" }, 401);
     }
-    const r = await callDO(accountStub(env, username), "/login", { password: body.password });
+    const r = await callDO(accountStub(env, username), "/login", { password: body.password, who: await sha256(clientIp(request)) });
     if (!r.ok) return json(r.data, r.status);
     return json(r.data.account, 200, { "set-cookie": sessionCookie(username, r.data.token, secure) });
   }
@@ -219,8 +275,7 @@ export class Account extends DurableObject {
         password: await hashPassword(body.password),
         boards: [],
         sessions: {},
-        failures: 0,
-        lockedUntil: 0,
+        lockouts: {},
         createdAt: Date.now(),
       };
       const token = await this.startSession();
@@ -234,18 +289,19 @@ export class Account extends DurableObject {
         await hashPassword(String(body.password ?? ""));
         throw wrong();
       }
-      if (acc.lockedUntil > Date.now()) {
-        const mins = Math.ceil((acc.lockedUntil - Date.now()) / 60_000);
-        throw new AccountError(`Too many tries. Wait ${mins} min and try again.`, 429);
+      const who = typeof body.who === "string" ? body.who : "unknown";
+      const wait = lockedFor(acc.lockouts, who);
+      if (wait > 0) {
+        throw new AccountError(`Too many tries. Wait ${Math.ceil(wait / 60_000)} min and try again.`, 429);
       }
       if (!(await verifyPassword(body.password, acc.password))) {
-        acc.failures += 1;
-        acc.lockedUntil = lockoutUntil(acc.failures);
+        acc.lockouts = addFailure(acc.lockouts, who);
         await this.save();
         throw wrong();
       }
-      acc.failures = 0;
-      acc.lockedUntil = 0;
+      if (acc.lockouts?.[who]) delete acc.lockouts[who];
+      delete acc.failures; // from the old account-wide lockout
+      delete acc.lockedUntil;
       const token = await this.startSession();
       return json({ token, account: publicAccount(acc) });
     }
@@ -335,15 +391,20 @@ export class Account extends DurableObject {
 }
 
 const AUTH_TIMEOUT_MS = 10_000;
-// Chat flood guard, per connection: at most CHAT_BURST messages per CHAT_WINDOW_MS.
+// Chat flood guard: at most CHAT_BURST messages per CHAT_WINDOW_MS for the artist
+// and for each project's clients. Counted per project, not per connection, so
+// reconnecting doesn't reset it.
 const CHAT_BURST = 12;
 const CHAT_WINDOW_MS = 10_000;
+// A board is saved as one value (Cloudflare allows 2 MB). Stop new chat messages
+// well before that so a busy or spammed board never stops saving.
+const MAX_BOARD_BYTES = 1_500_000;
 
 export class Studio extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.state = null;
-    this.chatTimes = new Map(); // socket id -> recent send times (in memory only)
+    this.chatTimes = new Map(); // "artist" or "client:<cardId>" -> recent send times (in memory only)
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get("state")) ?? null;
     });
@@ -551,7 +612,10 @@ export class Studio extends DurableObject {
       return;
     }
     // msg.t === "chat"
-    if (!this.allowChat(a.id)) throw new BoardError("Slow down a little ♡");
+    if (!this.allowChat(from === "artist" ? "artist" : `client:${card.id}`)) throw new BoardError("Slow down a little ♡");
+    if (JSON.stringify(this.state).length + String(msg.text ?? "").length * 6 > MAX_BOARD_BYTES) {
+      throw new BoardError("This board's chats are full. Delete finished projects to make room.");
+    }
     const note = addNote(card, from, msg.text);
     await this.save();
     this.sendToChat(card.id, "both", { t: "chat", cardId: card.id, note, cardTitle: card.title });
@@ -570,12 +634,12 @@ export class Studio extends DurableObject {
     }
   }
 
-  allowChat(socketId) {
+  allowChat(key) {
     const now = Date.now();
-    const times = (this.chatTimes.get(socketId) || []).filter((t) => now - t < CHAT_WINDOW_MS);
+    const times = (this.chatTimes.get(key) || []).filter((t) => now - t < CHAT_WINDOW_MS);
     if (times.length >= CHAT_BURST) return false;
     times.push(now);
-    this.chatTimes.set(socketId, times);
+    this.chatTimes.set(key, times);
     return true;
   }
 
@@ -611,7 +675,6 @@ export class Studio extends DurableObject {
     }
     // getWebSockets() may still include the closing socket; mark it so it is skipped.
     ws.serializeAttachment({ ...a, authed: false });
-    this.chatTimes.delete(a.id);
     this.broadcast();
   }
 }
