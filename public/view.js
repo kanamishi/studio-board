@@ -1,4 +1,5 @@
-import { connect, hashParams, el, fmtDate, ago, COLUMN_LABELS, renderNotes, ICE_SERVERS } from "/common.js";
+import { connect, hashParams, el, fmtDate, ago, COLUMN_LABELS, ICE_SERVERS } from "/common.js";
+import { createChat } from "/chat.js";
 
 const { s: studioId, c: cardId, k: key } = hashParams();
 const $ = (id) => document.getElementById(id);
@@ -13,11 +14,12 @@ if (!studioId || !cardId || !key) {
 
 let pc = null;
 let live = false;
-let lastNotesLen = -1;
 
 const sock = connect(studioId, { role: "client", cardId, key }, {
   onMessage(msg) {
     if (msg.t === "state") render(msg);
+    else if (msg.t === "chat") chat.onMessage(msg);
+    else if (msg.t === "typing") chat.onTyping(msg);
     else if (msg.t === "signal") onSignal(msg.data);
     else if (msg.t === "gone") fatal("This link no longer works", "The artist removed this project or made a new link. Ask them for the current one.");
   },
@@ -27,6 +29,8 @@ const sock = connect(studioId, { role: "client", cardId, key }, {
     if (s === "offline") hangUp();
   },
 });
+
+const chat = createChat({ role: "client", send: sock.send });
 
 function render({ studio, card, live: isLive }) {
   document.title = `${card.title} · ${studio.name}`;
@@ -53,22 +57,13 @@ function render({ studio, card, live: isLive }) {
   $("cProgress").textContent = card.stages.length ? `${card.progress}% · ${card.stages.filter((s) => s.done).length} of ${card.stages.length} stages done` : `${card.progress}%`;
   $("cStages").replaceChildren(...card.stages.map((s) => el("div", { class: "stage" + (s.done ? " done" : "") }, el("span", {}, (s.done ? "✓ " : "○ ") + s.title))));
 
-  if (card.notes.length !== lastNotesLen) {
-    renderNotes($("notes"), card.notes, "client");
-    lastNotesLen = card.notes.length;
-  }
+  chat.update([{ id: card.id, title: card.title, notes: card.notes, unread: card.unread, seen: card.seenByArtist }], { peer: studio.name });
 
   live = isLive;
   if (!live) hangUp();
   $("overlay").textContent = live ? "Connecting to the live screen…" : "Not streaming right now ♡ When the artist shares their screen for your project, it will appear here on its own.";
 }
 
-$("noteForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = e.target.elements.note;
-  if (input.value.trim()) sock.send({ t: "note", text: input.value });
-  input.value = "";
-});
 
 // ---------- streaming (viewer side) ----------
 async function onSignal(data) {

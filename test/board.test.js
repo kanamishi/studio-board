@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newStudio, applyOp, clientView, artistView, progress, safeEqual, BoardError } from "../src/board.js";
+import { newStudio, applyOp, clientView, artistView, progress, safeEqual, BoardError, addNote, markRead, unreadFor } from "../src/board.js";
 
 function studioWith(n = 3) {
   const s = newStudio();
@@ -88,4 +88,28 @@ test("input is trimmed and bounded", () => {
   assert.throws(() => applyOp(s, { op: "bogus" }), BoardError);
   assert.equal(safeEqual("abc", "abc"), true);
   assert.equal(safeEqual("abc", "abd"), false);
+});
+
+test("chat messages get ids and unread counts follow who has read what", () => {
+  const s = studioWith(2);
+  const [a, b] = s.cards;
+  const n1 = addNote(a, "client", "hi!", 1000);
+  addNote(a, "client", "are you there?", 2000);
+  assert.ok(n1.id);
+  assert.equal(unreadFor(a, "artist"), 2);
+  assert.equal(unreadFor(a, "client"), 0, "your own messages are never unread");
+  assert.equal(artistView(s).cards.find((c) => c.id === a.id).unread, 2);
+  assert.equal(artistView(s).cards.find((c) => c.id === b.id).unread, 0);
+
+  assert.equal(markRead(a, "artist", 3000), true);
+  assert.equal(markRead(a, "artist", 3500), false, "nothing new, nothing to save");
+  assert.equal(unreadFor(a, "artist"), 0);
+
+  addNote(a, "artist", "yes ♡", 4000);
+  const cv = clientView(s, a.id);
+  assert.equal(cv.card.unread, 1);
+  assert.equal(cv.card.seenByArtist, 4000);
+  assert.ok(!("read" in cv.card));
+  assert.ok(!JSON.stringify(cv).includes(b.clientKey));
+  assert.throws(() => addNote(a, "client", "   "), BoardError);
 });

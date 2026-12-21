@@ -18,7 +18,7 @@ function open(studioId, auth) {
     const i = inbox.findIndex(pred);
     if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("timeout waiting for message")), ms);
+      const t = setTimeout(() => reject(new Error("timeout waiting for message: " + pred)), ms);
       waiters.push({ pred, resolve: (m) => { clearTimeout(t); resolve(m); } });
     });
   };
@@ -58,6 +58,36 @@ const viewerId = st.viewers[0].id;
 client.json({ t: "note", text: "Love it!" });
 st = await artist.next((m) => m.t === "state" && m.cards.some((c) => c.notes.length));
 assert.equal(st.cards.find((c) => c.id === alice.id).notes[0].text, "Love it!");
+
+// Live chat: a chat event pops up for the artist, with unread count, typing and read receipts
+const popped = await artist.next((m) => m.t === "chat");
+assert.equal(popped.cardId, alice.id);
+assert.equal(popped.cardTitle, "Alice rig");
+assert.equal(popped.note.from, "client");
+assert.equal(st.cards.find((c) => c.id === alice.id).unread, 1);
+const bobClient = await open(studioId, { role: "client", cardId: bob.id, key: bob.clientKey });
+await bobClient.next((m) => m.t === "state");
+client.json({ t: "typing" });
+assert.equal((await artist.next((m) => m.t === "typing")).cardId, alice.id);
+artist.json({ t: "typing", cardId: alice.id });
+await client.next((m) => m.t === "typing");
+artist.json({ t: "read", cardId: alice.id });
+st = await artist.next((m) => m.t === "state" && m.cards.find((c) => c.id === alice.id).unread === 0);
+cs = await client.next((m) => m.t === "state" && m.card.seenByArtist > 0);
+artist.json({ t: "chat", cardId: alice.id, text: "Thank you ♡" });
+const reply = await client.next((m) => m.t === "chat" && m.note.from === "artist");
+assert.equal(reply.note.text, "Thank you ♡");
+assert.ok(!("cardTitle" in reply));
+cs = await client.next((m) => m.t === "state" && m.card.unread === 1);
+// Bob's client never sees Alice's chat or typing
+await new Promise((r) => setTimeout(r, 300));
+assert.ok(!bobClient.drain().some((m) => m.t === "chat" || m.t === "typing" || JSON.stringify(m).includes("Love it")), "chat is private per project");
+// Flood guard
+for (let i = 0; i < 15; i++) client.json({ t: "chat", text: `spam ${i}` });
+await client.next((m) => m.t === "error" && /slow down/i.test(m.error));
+bobClient.close();
+artist.drain();
+client.drain();
 
 // Clients can't run artist ops
 client.json({ t: "op", op: { op: "deleteCard", id: alice.id } });
