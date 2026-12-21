@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Studio board</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="center">
+    <div class="hero">
+      <div class="logo">✦</div>
+      <h1>Your work board, live for clients</h1>
+      <p class="muted">Track client projects on a simple board, and let each client watch you work on their project in real time through a private link. No calls, no accounts.</p>
+      <div class="row" style="justify-content:center">
+        <button class="btn primary" id="create">Create my studio</button>
+        <a class="btn hidden" id="open">Open my studio</a>
+      </div>
+      <p class="muted small" id="hint">Your studio is opened with a private link. Bookmark it: it is the only key to your board.</p>
+    </div>
+  </main>
+  <script type="module">
+    const saved = localStorage.getItem("studioLink");
+    const openBtn = document.getElementById("open");
+    if (saved) { openBtn.href = saved; openBtn.classList.remove("hidden"); }
+    document.getElementById("create").addEventListener("click", async (e) => {
+      if (saved && !confirm("You already have a studio on this browser. Create a new, separate one?")) return;
+      e.target.disabled = true;
+      const res = await fetch("/api/studios", { method: "POST" });
+      if (!res.ok) { e.target.disabled = false; alert("Could not create a studio. Try again."); return; }
+      const { studioId, adminKey } = await res.json();
+      const link = `/studio#s=${studioId}&k=${adminKey}`;
+      localStorage.setItem("studioLink", link);
+      location.href = link;
+    });
+  </script>
+</body>
+</html>

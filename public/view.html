@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Studio</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div class="brand">
+        <div class="logo">✦</div>
+        <div>
+          <h1 id="studioName">Studio</h1>
+          <div class="sub">Your private project page</div>
+        </div>
+      </div>
+      <span class="pill" id="statusPill"><span class="dot"></span><span>Connecting…</span></span>
+    </header>
+
+    <section class="panel stack" style="margin-bottom:18px">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <h2 style="margin:0 0 4px" id="activityLabel">Right now</h2>
+          <div style="font-size:18px;font-weight:600" id="activity">…</div>
+        </div>
+      </div>
+      <div class="player" id="player">
+        <video id="video" playsinline autoplay muted class="hidden"></video>
+        <span class="pill live-tag hidden" id="liveTag"><span class="dot live"></span>LIVE</span>
+        <div class="controls hidden" id="controls">
+          <button class="btn small" id="pipBtn" title="Picture in picture">Pop out</button>
+          <button class="btn small" id="fsBtn" title="Fullscreen">Fullscreen</button>
+        </div>
+        <div class="overlay" id="overlay">Not streaming right now. When the artist shares their screen for your project, it shows up here automatically.</div>
+      </div>
+    </section>
+
+    <section class="grid2">
+      <div class="panel stack" id="cardPanel">
+        <h2>Your project</h2>
+        <span class="tag hidden" id="cTag"></span>
+        <div style="font-size:18px;font-weight:600" id="cTitle"></div>
+        <div class="row"><span class="pill" id="cColumn"></span><span class="muted small" id="cDue"></span></div>
+        <div class="bar"><i id="cBar" style="width:0"></i></div>
+        <div class="muted small" id="cProgress"></div>
+        <div class="stages" id="cStages"></div>
+      </div>
+      <div class="panel stack">
+        <h2>Messages</h2>
+        <div class="notes" id="notes"></div>
+        <form class="row" style="flex-wrap:nowrap" id="noteForm">
+          <input name="note" maxlength="1000" placeholder="Leave a message for the artist…" />
+          <button class="btn primary">Send</button>
+        </form>
+      </div>
+    </section>
+  </div>
+  <div class="conn muted" id="conn"></div>
+  <script type="module" src="/view.js"></script>
+</body>
+</html>

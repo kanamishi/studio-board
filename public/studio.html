@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Studio</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div class="brand">
+        <div class="logo">✦</div>
+        <div>
+          <input class="name-input" id="studioName" maxlength="60" aria-label="Studio name" />
+          <div class="sub">Artist view · only you can see this page</div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="pill" id="statusPill"><span class="dot"></span><span>Offline</span></span>
+        <button class="btn" id="copyMine" title="Copy this page's private link so you can open it on another device">Copy my artist link</button>
+      </div>
+    </header>
+
+    <section class="grid2">
+      <div class="panel stack">
+        <h2>Studio status</h2>
+        <div class="seg" id="statusSeg">
+          <button data-v="working">Working</button>
+          <button data-v="break">Break</button>
+          <button data-v="offline">Offline</button>
+        </div>
+        <label class="field">Working on
+          <select id="activeCard"></select>
+        </label>
+        <label class="field">Current stage (clients of that project see this)
+          <input id="stage" maxlength="120" placeholder="e.g. Hair physics" />
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="discreet" /><span class="knob"></span>
+          <span>Discreet mode <span class="muted small">· clients only see "In the studio"</span></span>
+        </label>
+      </div>
+
+      <div class="panel stack">
+        <h2>Live screen</h2>
+        <label class="field">Who can watch
+          <select id="streamCard"></select>
+        </label>
+        <div class="row">
+          <button class="btn primary" id="shareBtn">Share a window</button>
+          <button class="btn hidden" id="stopBtn">Stop sharing</button>
+          <span class="muted small" id="streamInfo">Only the client of the chosen project can watch.</span>
+        </div>
+        <video class="preview hidden" id="preview" muted playsinline autoplay></video>
+      </div>
+    </section>
+
+    <div class="board-head">
+      <button class="btn primary" id="newCard">+ New client project</button>
+      <input id="search" placeholder="Find a project…" />
+    </div>
+    <section class="board" id="board"></section>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <aside class="drawer" id="drawer" aria-label="Project details"></aside>
+  <div class="conn muted" id="conn"></div>
+
+  <script type="module" src="/studio.js"></script>
+</body>
+</html>
