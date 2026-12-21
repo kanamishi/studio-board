@@ -289,7 +289,7 @@ export function createChat({ role, send }) {
   function desktopAlert(from, text, id) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     try {
-      const n = new Notification(from, { body: text.slice(0, 140), icon: "/favicon.svg", tag: `chat-${id}` });
+      const n = new Notification(from, { body: text.slice(0, 140), icon: "/favicon.png", tag: `chat-${id}` });
       n.onclick = () => { window.focus(); open(id); n.close(); };
     } catch {}
   }

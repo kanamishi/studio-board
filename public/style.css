@@ -1,7 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,500..600,100&family=Nunito:wght@400;600;700;800&display=swap");
 
 /* Soft coquette, kept sleek: cream and blush by default, a muted dark mode on [data-theme=dark].
-   Only two ornaments: a gingham bow (img/bow.svg) and a lace edge (an SVG mask in the theme colour). */
+   Only two ornaments: Alex's bow (img/bow-light.png / bow-dark.png) and a lace edge (an SVG mask in the theme colour). */
 :root {
   --bg: #fbf6f7;
   --check: #eeb9cc17;        /* faint gingham */
@@ -17,6 +17,7 @@
   --accent-soft: #f9e3ec;
   --accent-ink: #fff;
   --lace: #ebbfd0;
+  --bow: url(/img/bow-light.png);
   --ok: #6cbf98;
   --warn: #e9b56f;
   --danger: #d0566f;
@@ -40,20 +41,21 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #141114;
-  --check: #d6a9c006;
-  --surface: #1d191d;
-  --surface-2: #231e23;
-  --surface-3: #2b252b;
-  --border: #2f282f;
-  --border-strong: #41363f;
-  --text: #ede5ea;
-  --muted: #9e909a;
-  --accent: #c99ab4;         /* muted mauve, not loud purple */
-  --accent-hover: #d6aac2;
-  --accent-soft: #33282f;
-  --accent-ink: #1a1418;
-  --lace: #3a3038;
+  --bg: #121118;
+  --check: #b18cff07;
+  --surface: #1b1a23;
+  --surface-2: #22212c;
+  --surface-3: #2b2938;
+  --border: #2e2c3b;
+  --border-strong: #433f57;
+  --text: #ece9f5;
+  --muted: #9a95ae;
+  --accent: #b18cff;         /* the lilac from Alex's dark bow */
+  --accent-hover: #c3a5ff;
+  --accent-soft: #2b2442;
+  --accent-ink: #17121f;
+  --lace: #363149;
+  --bow: url(/img/bow-dark.png);
   --ok: #7cc6a3;
   --warn: #d8b07a;
   --danger: #e2788f;
@@ -142,7 +144,7 @@ header.top::after {
   background: var(--accent-soft); border: 1px solid var(--border);
 }
 .logo::after {
-  content: ""; position: absolute; inset: 11px 7px; background: url(/img/bow.svg) center / contain no-repeat;
+  content: ""; position: absolute; inset: 12px 8px; background: var(--bow) center / contain no-repeat;
 }
 .brand h1, .name-input {
   font-family: var(--display); font-size: 28px; font-weight: 600; margin: 0; line-height: 1.15; color: var(--text);
@@ -287,10 +289,10 @@ header.top::after {
   background: var(--surface); padding: 48px 40px 40px; border-radius: 24px;
   border: 1px solid var(--border); box-shadow: var(--shadow-lg);
 }
-/* line-art bow tied on the top edge */
+/* the bow tied on the top edge */
 .hero::before {
-  content: ""; position: absolute; top: -30px; left: 50%; width: 92px; height: 63px; transform: translateX(-50%);
-  background: url(/img/bow.svg) center / contain no-repeat; filter: drop-shadow(0 3px 4px #9b5a7826);
+  content: ""; position: absolute; top: -30px; left: 50%; width: 84px; height: 62px; transform: translateX(-50%);
+  background: var(--bow) center / contain no-repeat; filter: drop-shadow(0 3px 4px #0000001f);
 }
 /* lace hem under the card */
 .hero::after {
