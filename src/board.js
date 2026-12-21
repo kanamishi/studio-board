@@ -22,11 +22,17 @@ export function safeEqual(a, b) {
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
-export function newStudio(now = Date.now()) {
+// A studio is one board. Boards made from an artist account have an owner (the
+// account's username) and no admin key: only that logged-in account can open them.
+// Boards from before accounts existed have no owner and are opened with adminKey
+// until the artist adds them to an account ("claims" them).
+export function newStudio({ owner = null, artistName = "", name = "" } = {}, now = Date.now()) {
   return {
     meta: {
-      adminKey: randomId(18),
-      name: "My studio",
+      owner,
+      artistName: str(artistName, 60),
+      adminKey: owner ? null : randomId(18),
+      name: str(name, 60).trim() || "My board",
       status: "offline",
       stage: "",
       activeCardId: null,
@@ -67,7 +73,7 @@ export function applyOp(state, op, now = Date.now()) {
   const { meta, cards } = state;
   switch (op.op) {
     case "setStudio": {
-      if (op.name !== undefined) meta.name = str(op.name, 60).trim() || "My studio";
+      if (op.name !== undefined) meta.name = str(op.name, 60).trim() || "My board";
       if (op.status !== undefined) {
         if (!STATUSES.includes(op.status)) throw new BoardError("Bad status");
         meta.status = op.status;
@@ -195,7 +201,8 @@ export function clientView(state, cardId) {
   }
   const { clientKey, ...pub } = card;
   return {
-    studio: { name: m.name, status: m.status, activity, updatedAt: m.updatedAt },
+    // Clients see the artist's name, not the board's (boards are the artist's own filing).
+    studio: { name: m.artistName || m.name, status: m.status, activity, updatedAt: m.updatedAt },
     live: m.live && m.streamCardId === cardId,
     card: { ...pub, progress: progress(card) },
   };

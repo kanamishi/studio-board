@@ -9,7 +9,13 @@
     "run_worker_first": ["/api/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "STUDIO", "class_name": "Studio" }]
+    "bindings": [
+      { "name": "STUDIO", "class_name": "Studio" },
+      { "name": "ACCOUNT", "class_name": "Account" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Studio"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Studio"] },
+    { "tag": "v2", "new_sqlite_classes": ["Account"] }
+  ]
 }
