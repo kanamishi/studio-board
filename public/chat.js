@@ -28,7 +28,7 @@ export function createChat({ role, send }) {
   // ---------- DOM ----------
   const badge = el("span", { class: "chat-badge hidden" });
   const fab = el("button", { class: "chat-fab", "aria-label": "Messages", title: "Messages", onclick: () => (isOpen ? close() : open()) },
-    el("span", { class: "chat-fab-icon", "aria-hidden": "true" }, "💌"), el("span", { class: "chat-fab-label" }, "Messages"), badge);
+    el("span", { class: "chat-fab-icon", "aria-hidden": "true" }), el("span", { class: "chat-fab-label" }, "Messages"), badge);
 
   const title = el("span", { class: "chat-title" }, "messages");
   const backBtn = el("button", { class: "chat-tb-btn hidden", title: "All chats", "aria-label": "All chats", onclick: () => showList() }, "‹");
@@ -38,11 +38,11 @@ export function createChat({ role, send }) {
   const log = el("div", { class: "chat-log", role: "log", "aria-live": "polite" });
   const typing = el("div", { class: "chat-typing hidden" }, el("i"), el("i"), el("i"));
   const input = el("textarea", { rows: 1, maxlength: 1000, placeholder: role === "artist" ? "Write to your client…" : "Write to the artist…", "aria-label": "Message" });
-  const form = el("form", { class: "chat-form" }, input, el("button", { class: "chat-send", title: "Send", "aria-label": "Send" }, "♡"));
+  const form = el("form", { class: "chat-form" }, input, el("button", { class: "chat-send", title: "Send", "aria-label": "Send" }, "Send"));
   const alertsLink = el("button", { class: "chat-alerts hidden", onclick: askDesktopAlerts }, "Get alerts even when this tab is in the background");
   const convoView = el("div", { class: "chat-convo" }, log, typing, form);
   const win = el("section", { class: "chat-win", role: "dialog", "aria-label": "Chat", "aria-hidden": "true" },
-    el("header", { class: "chat-titlebar" }, backBtn, el("span", { class: "chat-heart", "aria-hidden": "true" }, "♥"), title, el("span", { class: "chat-tb-gap" }), muteBtn, closeBtn),
+    el("header", { class: "chat-titlebar" }, backBtn, title, el("span", { class: "chat-tb-gap" }), muteBtn, closeBtn),
     list, convoView, alertsLink);
   const pops = el("div", { class: "chat-pops", "aria-live": "polite" });
   document.body.append(win, fab, pops);
@@ -165,7 +165,7 @@ export function createChat({ role, send }) {
 
   function renderList() {
     if (!convos.length) {
-      list.replaceChildren(el("div", { class: "chat-empty" }, "No projects yet. Each client project gets its own little chat ♡"));
+      list.replaceChildren(el("div", { class: "chat-empty" }, "No projects yet. Each client project gets its own chat."));
       return;
     }
     // Unread first, then most recent activity.
@@ -201,7 +201,7 @@ export function createChat({ role, send }) {
         el("div", { class: "chat-bubble" }, n.text),
         el("time", { datetime: new Date(n.at).toISOString(), title: new Date(n.at).toLocaleString() }, shortTime(n.at))));
     }
-    if (!c.notes.length) items.push(el("div", { class: "chat-empty" }, role === "artist" ? "Say hi to your client ♡" : "Say hi to the artist ♡ They'll see your message right away."));
+    if (!c.notes.length) items.push(el("div", { class: "chat-empty" }, role === "artist" ? "Say hi to your client." : "Say hi to the artist. They'll see your message right away."));
     items.push(el("div", { class: "chat-seen" }));
     log.replaceChildren(...items);
     renderSeen();
@@ -214,7 +214,7 @@ export function createChat({ role, send }) {
     const seenEl = log.querySelector(".chat-seen");
     if (!c || !seenEl) return;
     const last = c.notes[c.notes.length - 1];
-    seenEl.textContent = last && last.from === role && c.seen >= last.at ? "Seen ♡" : "";
+    seenEl.textContent = last && last.from === role && c.seen >= last.at ? "Seen" : "";
   }
 
   // ---------- incoming ----------
@@ -256,9 +256,9 @@ export function createChat({ role, send }) {
     pops.querySelector(`[data-id="${CSS.escape(id ?? "")}"]`)?.remove();
     while (pops.children.length >= 3) pops.firstElementChild.remove();
     const pop = el("div", { class: "chat-pop", "data-id": id ?? "", role: "status" },
-      el("div", { class: "chat-pop-bar" }, el("span", {}, "new message!"), el("button", { class: "chat-tb-btn", "aria-label": "Dismiss", onclick: (e) => { e.stopPropagation(); dismiss(); } }, "✕")),
+      el("div", { class: "chat-pop-bar" }, el("span", {}, "New message"), el("button", { class: "chat-tb-btn", "aria-label": "Dismiss", onclick: (e) => { e.stopPropagation(); dismiss(); } }, "✕")),
       el("div", { class: "chat-pop-body" },
-        el("span", { class: "chat-pop-env", "aria-hidden": "true" }, "💌"),
+        el("span", { class: "chat-pop-env", "aria-hidden": "true" }),
         el("span", { class: "chat-pop-text" }, el("b", {}, from), el("span", {}, text.length > 90 ? text.slice(0, 90) + "…" : text))),
       el("div", { class: "chat-pop-actions" }, el("button", { class: "chat-ok", onclick: (e) => { e.stopPropagation(); dismiss(); open(id); } }, "reply")));
     pop.addEventListener("click", () => { dismiss(); open(id); });
@@ -276,7 +276,7 @@ export function createChat({ role, send }) {
   function setMuted(m) {
     muted = m;
     localStorage.setItem(MUTE_KEY, m ? "1" : "0");
-    muteBtn.textContent = m ? "🔕" : "🔔";
+    muteBtn.classList.add("chat-bell"); muteBtn.classList.toggle("off", m);
     muteBtn.title = m ? "Sound off · click to turn on" : "Sound on · click to mute";
     muteBtn.setAttribute("aria-label", muteBtn.title);
   }
@@ -289,7 +289,7 @@ export function createChat({ role, send }) {
   function desktopAlert(from, text, id) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     try {
-      const n = new Notification(`💌 ${from}`, { body: text.slice(0, 140), icon: "/favicon.svg", tag: `chat-${id}` });
+      const n = new Notification(from, { body: text.slice(0, 140), icon: "/favicon.svg", tag: `chat-${id}` });
       n.onclick = () => { window.focus(); open(id); n.close(); };
     } catch {}
   }
@@ -320,7 +320,7 @@ function chime() {
 }
 
 const lastAt = (c) => c.notes[c.notes.length - 1]?.at ?? 0;
-const initial = (s) => (s.trim()[0] || "♡").toUpperCase();
+const initial = (s) => (s.trim()[0] || "?").toUpperCase();
 
 function shortTime(ts) {
   const d = new Date(ts);

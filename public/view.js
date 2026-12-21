@@ -67,9 +67,9 @@ function render({ studio, card, queue, live: isLive, paused: isPaused }) {
   paused = !!isPaused;
   if (!live) hangUp();
   $("overlay").textContent = !live
-    ? "Not streaming right now ♡ When the artist shares their screen for your project, it will appear here on its own."
+    ? "Not streaming right now. When the artist shares their screen for your project, it will appear here on its own."
     : paused
-      ? "The artist paused the screen for a moment ♡ It will come back here on its own."
+      ? "The artist paused the screen for a moment. It will come back here on its own."
       : "Connecting to the live screen…";
   updatePlayer();
 }
@@ -80,8 +80,8 @@ const MAX_SLOTS = 10;
 function renderQueue(queue) {
   const mine = queue.find((q) => q.yours);
   let summary = "";
-  if (mine && mine.done) summary = `Your project is in "${mine.name}" ♡`;
-  else if (mine && mine.yours === 1) summary = `You're first in "${mine.name}" ♡`;
+  if (mine && mine.done) summary = `Your project is in "${mine.name}"`;
+  else if (mine && mine.yours === 1) summary = `You're first in "${mine.name}"`;
   else if (mine) summary = `You're #${mine.yours} in "${mine.name}" · ${mine.yours - 1} ${mine.yours === 2 ? "project" : "projects"} ahead of you`;
   $("qSummary").textContent = summary;
   $("queue").replaceChildren(

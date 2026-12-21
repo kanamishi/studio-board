@@ -173,7 +173,7 @@ function columnHead(col, i, count) {
         } })
     : el("span", { class: "col-name", title: "Click to rename", onclick: () => { renaming = col.id; renderBoard(); } }, col.name);
   const menu = openMenu === col.id && el("div", { class: "col-menu", role: "menu" },
-    el("button", { onclick: () => { openMenu = null; renaming = col.id; renderBoard(); } }, "✏️ Rename"),
+    el("button", { onclick: () => { openMenu = null; renaming = col.id; renderBoard(); } }, "Rename"),
     el("button", { disabled: i === 0, onclick: () => { openMenu = null; op({ op: "moveColumn", colId: col.id, index: i - 1 }); } }, "← Move left"),
     el("button", { disabled: i === cols.length - 1, onclick: () => { openMenu = null; op({ op: "moveColumn", colId: col.id, index: i + 1 }); } }, "Move right →"),
     el("label", { class: "col-menu-check", title: "Projects here show as 100% done" },
@@ -185,7 +185,7 @@ function columnHead(col, i, count) {
       const to = cols[i - 1] || cols[i + 1];
       if (n && !confirm(`Remove the list "${col.name}"? Its ${n} project${n > 1 ? "s" : ""} will move to "${to.name}".`)) return renderBoard();
       op({ op: "deleteColumn", colId: col.id, moveTo: to.id });
-    } }, "🗑 Remove list"));
+    } }, "Remove list"));
   const head = el("div", { class: "col-head", draggable: renaming === col.id ? null : "true" },
     name,
     el("span", { class: "col-tools" },
@@ -242,7 +242,7 @@ function cardEl(card) {
       el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); copy(clientLink(card), "Client link copied"); } }, "Copy client link"),
       el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); openDrawer(card.id); } }, "Open"),
       el("button", { class: "btn small" + (card.unread ? " primary" : ""), title: "Chat with this client", onclick: (e) => { e.stopPropagation(); chat.open(card.id); } },
-        card.unread ? `💌 ${card.unread} new` : "💬 Chat"))
+        card.unread ? `Chat · ${card.unread} new` : "Chat"))
   );
   node.addEventListener("dblclick", () => openDrawer(card.id));
   node.addEventListener("dragstart", (e) => {
@@ -311,7 +311,7 @@ function openDrawer(id) {
       } }, el("input", { name: "stage", maxlength: 80, placeholder: "Add a stage, e.g. Sketch" }), el("button", { class: "btn" }, "Add"))),
     el("div", { class: "stack" },
       el("h2", {}, "Chat"),
-      el("div", {}, el("button", { class: "btn", id: "dChat", onclick: () => { closeDrawer(); chat.open(id); } }, "💬 Chat with this client"))),
+      el("div", {}, el("button", { class: "btn", id: "dChat", onclick: () => { closeDrawer(); chat.open(id); } }, "Chat with this client"))),
     el("div", { class: "stack" },
       el("h2", {}, "Client link"),
       el("div", { class: "row" },
@@ -346,7 +346,7 @@ function updateDrawer() {
         el("button", { class: "x", title: "Remove stage", onclick: (e) => { e.preventDefault(); op({ op: "removeStage", id: card.id, stageId: s.id }); } }, "✕")))
   );
   if (!card.stages.length) $("dStages").append(el("div", { class: "muted small" }, "No stages yet. Progress is based on finished stages."));
-  $("dChat").textContent = card.unread ? `💌 Chat with this client · ${card.unread} new` : "💬 Chat with this client";
+  $("dChat").textContent = card.unread ? `Chat with this client · ${card.unread} new` : "Chat with this client";
 }
 
 function closeDrawer() {
@@ -498,7 +498,7 @@ function renderStreamControls() {
   for (const b of $("qualitySeg").children) b.classList.toggle("on", b.dataset.v === quality);
   const btn = $("incognitoBtn");
   btn.setAttribute("aria-pressed", String(hidden));
-  btn.textContent = hidden ? "👀 Show my screen again" : "🙈 Go incognito";
+  btn.textContent = hidden ? "Show my screen again" : "Go incognito";
   $("incognitoVeil").classList.toggle("hidden", !hidden);
 }
 
