@@ -1,0 +1,7 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "requestviewer",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "services": [{ "binding": "APP", "service": "studio-board" }]
+}

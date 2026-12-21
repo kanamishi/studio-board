@@ -6,8 +6,10 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": true
   },
+  // Main address. The "requestviewer" Worker in front/ passes its traffic here.
+  "vars": { "CANONICAL_ORIGIN": "https://requestviewer.studio-board.workers.dev" },
   "durable_objects": {
     "bindings": [
       { "name": "STUDIO", "class_name": "Studio" },

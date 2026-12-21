@@ -28,7 +28,7 @@ npx wrangler login
 npm run deploy
 ```
 
-Wrangler prints your URL (`https://studio-board.<your-subdomain>.workers.dev`). Open it and create your account there.
+This deploys two Workers: `studio-board` (the app and all its data) and `requestviewer` (in `front/`, a tiny front door that passes everything to `studio-board`, giving the nicer address). Set `CANONICAL_ORIGIN` in `wrangler.jsonc` to the front door's address; pages opened on any other address are sent there. Wrangler prints your URL (`https://studio-board.<your-subdomain>.workers.dev`). Open it and create your account there.
 
 Had a studio from before accounts? Log in and open its old artist link (or paste it under **Account → Add a board from an old artist link**). It joins your account and the old link stops working.
 
