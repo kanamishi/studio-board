@@ -1,10 +1,19 @@
 // Pure board logic: no Cloudflare APIs here, so it can be unit-tested with node.
 
-export const COLUMNS = ["queue", "progress", "review", "done"];
+// Starting lists for a new board. The artist can rename, add, remove and reorder them.
+// Cards in a list marked `done` count as finished (100%).
+export const DEFAULT_COLUMNS = [
+  { id: "queue", name: "Queue", done: false },
+  { id: "progress", name: "In progress", done: false },
+  { id: "review", name: "Review", done: false },
+  { id: "done", name: "Completed", done: true },
+];
 export const STATUSES = ["offline", "working", "break"];
 const MAX_CARDS = 200;
+const MAX_COLUMNS = 12;
 const MAX_STAGES = 50;
 const MAX_NOTES = 200;
+const MAX_DESCRIPTION = 2000;
 
 export function randomId(bytes = 9) {
   const buf = new Uint8Array(bytes);
@@ -41,19 +50,55 @@ export function newStudio({ owner = null, artistName = "", name = "" } = {}, now
       incognito: false,
       streamCardId: null,
       updatedAt: now,
+      columns: DEFAULT_COLUMNS.map((c) => ({ ...c })),
     },
     cards: [],
   };
 }
 
-export function newCard({ title, tag, due } = {}, now = Date.now()) {
+// Boards saved before lists were editable have no meta.columns: give them the four
+// fixed lists they always had, with the same ids, so every card stays where it was.
+// Also puts any card whose list is missing into the first list. Returns true if it changed anything.
+export function normalize(state) {
+  if (!state?.meta) return false;
+  let changed = false;
+  if (!Array.isArray(state.meta.columns) || !state.meta.columns.length) {
+    state.meta.columns = DEFAULT_COLUMNS.map((c) => ({ ...c }));
+    changed = true;
+  }
+  const ids = new Set(state.meta.columns.map((c) => c.id));
+  for (const card of state.cards) {
+    if (!ids.has(card.column)) {
+      card.column = state.meta.columns[0].id;
+      changed = true;
+    }
+    if (typeof card.description !== "string") {
+      card.description = "";
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+const columnName = (v) => str(v, 40).trim();
+
+function findColumn(state, id) {
+  const col = state.meta.columns.find((c) => c.id === id);
+  if (!col) throw new BoardError("List not found");
+  return col;
+}
+
+const isDoneColumn = (state, id) => !!state.meta.columns.find((c) => c.id === id)?.done;
+
+export function newCard({ title, tag, due, description } = {}, now = Date.now(), column = "queue") {
   return {
     id: randomId(6),
     clientKey: randomId(15),
     title: str(title, 120).trim() || "Untitled project",
     tag: str(tag, 40).trim(),
     due: str(due, 10),
-    column: "queue",
+    description: str(description, MAX_DESCRIPTION),
+    column,
     stages: [],
     notes: [],
     updatedAt: now,
@@ -71,6 +116,7 @@ export class BoardError extends Error {}
 // Applies one artist operation in place. Returns the state.
 export function applyOp(state, op, now = Date.now()) {
   if (!op || typeof op.op !== "string") throw new BoardError("Bad operation");
+  normalize(state);
   const { meta, cards } = state;
   switch (op.op) {
     case "setStudio": {
@@ -105,7 +151,7 @@ export function applyOp(state, op, now = Date.now()) {
     }
     case "createCard": {
       if (cards.length >= MAX_CARDS) throw new BoardError("Too many cards");
-      cards.push(newCard(op, now));
+      cards.push(newCard(op, now, meta.columns[0].id));
       break;
     }
     case "updateCard": {
@@ -113,12 +159,13 @@ export function applyOp(state, op, now = Date.now()) {
       if (op.title !== undefined) card.title = str(op.title, 120).trim() || "Untitled project";
       if (op.tag !== undefined) card.tag = str(op.tag, 40).trim();
       if (op.due !== undefined) card.due = str(op.due, 10);
+      if (op.description !== undefined) card.description = str(op.description, MAX_DESCRIPTION).trim();
       card.updatedAt = now;
       break;
     }
     case "moveCard": {
       const card = findCard(state, op.id);
-      if (!COLUMNS.includes(op.column)) throw new BoardError("Bad column");
+      findColumn(state, op.column);
       cards.splice(cards.indexOf(card), 1);
       card.column = op.column;
       card.updatedAt = now;
@@ -137,6 +184,46 @@ export function applyOp(state, op, now = Date.now()) {
         meta.live = false;
         meta.streamCardId = null;
       }
+      break;
+    }
+    case "addColumn": {
+      if (meta.columns.length >= MAX_COLUMNS) throw new BoardError(`A board can have up to ${MAX_COLUMNS} lists`);
+      const name = columnName(op.name);
+      if (!name) throw new BoardError("The list needs a name");
+      meta.columns.push({ id: randomId(5), name, done: !!op.done });
+      break;
+    }
+    case "updateColumn": {
+      const col = findColumn(state, op.colId);
+      if (op.name !== undefined) {
+        const name = columnName(op.name);
+        if (!name) throw new BoardError("The list needs a name");
+        col.name = name;
+      }
+      if (op.done !== undefined) col.done = !!op.done;
+      break;
+    }
+    case "moveColumn": {
+      const col = findColumn(state, op.colId);
+      if (!Number.isInteger(op.index)) throw new BoardError("Bad position");
+      meta.columns.splice(meta.columns.indexOf(col), 1);
+      meta.columns.splice(Math.max(0, Math.min(op.index, meta.columns.length)), 0, col);
+      break;
+    }
+    case "deleteColumn": {
+      const col = findColumn(state, op.colId);
+      if (meta.columns.length <= 1) throw new BoardError("A board needs at least one list");
+      const i = meta.columns.indexOf(col);
+      meta.columns.splice(i, 1);
+      // Cards are never deleted with a list: they move to the chosen list, or the one next to it.
+      const target = meta.columns.find((c) => c.id === op.moveTo) || meta.columns[Math.max(0, i - 1)];
+      const moving = cards.filter((c) => c.column === col.id);
+      for (const card of moving) {
+        cards.splice(cards.indexOf(card), 1);
+        card.column = target.id;
+        card.updatedAt = now;
+      }
+      cards.push(...moving); // keep their order, at the end of the target list
       break;
     }
     case "rotateLink": {
@@ -206,20 +293,21 @@ export function unreadFor(card, who) {
   return card.notes.filter((n) => n.from !== who && n.at > since).length;
 }
 
-export function progress(card) {
-  if (card.column === "done") return 100;
+export function progress(card, state) {
+  if (state ? isDoneColumn(state, card.column) : card.column === "done") return 100;
   if (!card.stages.length) return 0;
   return Math.round((card.stages.filter((s) => s.done).length / card.stages.length) * 100);
 }
 
 // What the artist sees: everything except the admin key.
 export function artistView(state) {
+  normalize(state);
   const { adminKey, ...meta } = state.meta;
   return {
     meta,
     cards: state.cards.map((c) => ({
       ...c,
-      progress: progress(c),
+      progress: progress(c, state),
       unread: unreadFor(c, "artist"),
       seenByClient: c.read?.client ?? 0,
     })),
@@ -228,6 +316,7 @@ export function artistView(state) {
 
 // What one client sees: their own card and a filtered studio status. No other client's data.
 export function clientView(state, cardId) {
+  normalize(state);
   const card = state.cards.find((c) => c.id === cardId);
   if (!card) return null;
   const m = state.meta;
@@ -242,6 +331,19 @@ export function clientView(state, cardId) {
     live: m.live && m.streamCardId === cardId,
     // While incognito the artist sends no video at all; this only tells the page what to show.
     paused: !!(m.live && m.streamCardId === cardId && m.incognito),
-    card: { ...pub, progress: progress(card), unread: unreadFor(card, "client"), seenByArtist: read?.artist ?? 0 },
+    // The whole board, with every other client's project reduced to a blank slot, so a
+    // client can see where they stand in line without learning anything about anyone else.
+    queue: queueFor(state, card),
+    card: { ...pub, columnName: findColumn(state, card.column).name, progress: progress(card, state), unread: unreadFor(card, "client"), seenByArtist: read?.artist ?? 0 },
   };
+}
+
+// Lists in order, each with how many projects it holds and, in the client's own list,
+// their place in it (1 = next up). No titles, tags, dates or ids of other projects.
+export function queueFor(state, card) {
+  return state.meta.columns.map((col) => {
+    const inCol = state.cards.filter((c) => c.column === col.id);
+    const i = inCol.indexOf(card);
+    return { name: col.name, done: !!col.done, count: inCol.length, ...(i >= 0 ? { yours: i + 1 } : {}) };
+  });
 }

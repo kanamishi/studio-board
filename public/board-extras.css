@@ -1,0 +1,41 @@
+/* Editable lists on the artist board, and the queue + description on the client page.
+   Kept apart from style.css and built on its variables, so a restyle carries over. */
+
+/* Artist board: as many lists as the artist makes, plus the "add list" slot. */
+.board { grid-template-columns: repeat(var(--cols, 4), minmax(210px, 1fr)) 190px; }
+.col-head { position: relative; gap: 8px; cursor: grab; }
+.col-head .col-name { cursor: text; overflow-wrap: anywhere; }
+.col-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.col-more { background: none; border: 0; cursor: pointer; font-size: 18px; line-height: 1; padding: 0 2px; color: inherit; }
+.col-rename { flex: 1; min-width: 0; padding: 2px 6px; }
+.col.dragging { opacity: .45; }
+.col-menu {
+  position: absolute; right: 6px; top: calc(100% + 4px); z-index: 20; min-width: 190px;
+  display: grid; gap: 2px; padding: 6px; background: var(--panel); border: 2px solid var(--ink);
+  border-radius: var(--radius); box-shadow: var(--drop); font-family: inherit; font-size: 13px;
+}
+.col-menu button, .col-menu-check {
+  display: flex; align-items: center; gap: 8px; text-align: left; width: 100%;
+  background: none; border: 0; border-radius: 6px; padding: 6px 8px; cursor: pointer; font-weight: 600;
+}
+.col-menu button:hover:not(:disabled), .col-menu-check:hover { background: var(--panel-2); }
+.col-menu button:disabled { opacity: .4; cursor: default; }
+.col-menu-check input { width: auto; margin: 0; }
+.col-menu .danger-text { color: var(--danger); }
+.col-add { display: grid; align-content: start; gap: 8px; padding-top: 14px; min-height: 0; opacity: .85; }
+.col-add:focus-within { opacity: 1; }
+
+/* Client page: description and queue */
+.desc { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.queue { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(140px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.q-col { border: 2px solid var(--soft-line); border-radius: var(--radius); padding: 8px; background: var(--panel-2); }
+.q-col.mine { border-color: var(--accent); }
+.q-head { display: flex; justify-content: space-between; gap: 6px; font-weight: 800; font-size: 13px; margin-bottom: 8px; }
+.q-head .count { color: var(--muted); }
+.q-slots { display: grid; gap: 6px; }
+.q-slot { height: 22px; border-radius: 6px; background: var(--panel); border: 1.5px dashed var(--soft-line); }
+.q-slot.you {
+  height: auto; padding: 2px 8px; font-size: 12px; font-weight: 800; border: 2px solid var(--accent);
+  background: var(--accent-2); color: var(--accent-ink);
+}
+.q-more, .q-empty { font-size: 12px; color: var(--muted); text-align: center; }

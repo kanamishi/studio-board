@@ -1,4 +1,4 @@
-import { connect, hashParams, el, toast, copy, ago, fmtDate, COLUMN_LABELS, ICE_SERVERS } from "/common.js";
+import { connect, hashParams, el, toast, copy, ago, fmtDate, ICE_SERVERS } from "/common.js";
 import { createChat } from "/chat.js";
 
 // ---------- account and board ----------
@@ -95,7 +95,7 @@ function render() {
   if (document.activeElement !== $("stage")) $("stage").value = meta.stage;
   $("discreet").checked = meta.discreet;
 
-  if (!sharing) fillSelect($("streamCard"), cards.filter((c) => c.column !== "done"), $("streamCard").value || meta.activeCardId, null);
+  if (!sharing) fillSelect($("streamCard"), cards.filter((c) => !doneCols().has(c.column)), $("streamCard").value || meta.activeCardId, null);
   renderStreamInfo();
   renderBoard();
   if (openCardId) updateDrawer();
@@ -133,19 +133,97 @@ function renderStreamInfo() {
   info.textContent = text;
 }
 
+const doneCols = () => new Set(state.meta.columns.filter((c) => c.done).map((c) => c.id));
+let openMenu = null; // id of the list whose ⋯ menu is open
+let renaming = null; // id of the list whose name is being edited
+
 function renderBoard() {
   const board = $("board");
+  // Don't rebuild under the artist's fingers while they type a list name.
+  if (board.contains(document.activeElement) && document.activeElement.matches("input")) return;
   const q = filter.toLowerCase();
+  const cols = state.meta.columns;
+  board.style.setProperty("--cols", cols.length);
   board.replaceChildren(
-    ...Object.entries(COLUMN_LABELS).map(([col, label]) => {
-      const list = state.cards.filter((c) => c.column === col && (!q || c.title.toLowerCase().includes(q) || c.tag.toLowerCase().includes(q)));
+    ...cols.map((col, i) => {
+      const list = state.cards.filter((c) => c.column === col.id && (!q || c.title.toLowerCase().includes(q) || c.tag.toLowerCase().includes(q)));
       const cardsEl = el("div", { class: "cards" }, list.map(cardEl));
-      const colEl = el("div", { class: "col", "data-col": col }, el("div", { class: "col-head" }, el("span", {}, label), el("span", { class: "count" }, list.length)), cardsEl);
-      wireDrop(colEl, cardsEl, col);
+      const colEl = el("div", { class: "col" + (col.done ? " col-done" : ""), "data-col": col.id }, columnHead(col, i, list.length), cardsEl);
+      wireDrop(colEl, cardsEl, col.id);
       return colEl;
-    })
+    }),
+    addListEl()
   );
+  if (renaming) board.querySelector(".col-rename")?.select();
 }
+
+function columnHead(col, i, count) {
+  const cols = state.meta.columns;
+  const name = renaming === col.id
+    ? el("input", { class: "col-rename", value: col.name, maxlength: 40, "aria-label": "List name",
+        onkeydown: (e) => {
+          if (e.key === "Enter") e.target.blur();
+          if (e.key === "Escape") { e.target.value = col.name; e.target.blur(); }
+        },
+        onblur: (e) => {
+          renaming = null;
+          const v = e.target.value.trim();
+          if (v && v !== col.name) op({ op: "updateColumn", colId: col.id, name: v });
+          setTimeout(renderBoard);
+        } })
+    : el("span", { class: "col-name", title: "Click to rename", onclick: () => { renaming = col.id; renderBoard(); } }, col.name);
+  const menu = openMenu === col.id && el("div", { class: "col-menu", role: "menu" },
+    el("button", { onclick: () => { openMenu = null; renaming = col.id; renderBoard(); } }, "✏️ Rename"),
+    el("button", { disabled: i === 0, onclick: () => { openMenu = null; op({ op: "moveColumn", colId: col.id, index: i - 1 }); } }, "← Move left"),
+    el("button", { disabled: i === cols.length - 1, onclick: () => { openMenu = null; op({ op: "moveColumn", colId: col.id, index: i + 1 }); } }, "Move right →"),
+    el("label", { class: "col-menu-check", title: "Projects here show as 100% done" },
+      el("input", { type: "checkbox", checked: col.done, onchange: (e) => op({ op: "updateColumn", colId: col.id, done: e.target.checked }) }),
+      "Counts as finished"),
+    el("button", { class: "danger-text", disabled: cols.length <= 1, onclick: () => {
+      openMenu = null;
+      const n = state.cards.filter((c) => c.column === col.id).length;
+      const to = cols[i - 1] || cols[i + 1];
+      if (n && !confirm(`Remove the list "${col.name}"? Its ${n} project${n > 1 ? "s" : ""} will move to "${to.name}".`)) return renderBoard();
+      op({ op: "deleteColumn", colId: col.id, moveTo: to.id });
+    } }, "🗑 Remove list"));
+  const head = el("div", { class: "col-head", draggable: renaming === col.id ? null : "true" },
+    name,
+    el("span", { class: "col-tools" },
+      el("span", { class: "count" }, count),
+      el("button", { class: "col-more", title: "List options", "aria-haspopup": "menu", onclick: (e) => {
+        e.stopPropagation();
+        openMenu = openMenu === col.id ? null : col.id;
+        renderBoard();
+      } }, "⋯")),
+    menu);
+  // Drag a list by its title bar to move it, like Trello.
+  head.addEventListener("dragstart", (e) => {
+    if (e.target !== head) return;
+    e.dataTransfer.setData("application/x-list", col.id);
+    e.dataTransfer.effectAllowed = "move";
+    head.parentElement.classList.add("dragging");
+  });
+  head.addEventListener("dragend", () => head.parentElement?.classList.remove("dragging"));
+  return head;
+}
+
+function addListEl() {
+  return el("form", { class: "col col-add", onsubmit: (e) => {
+    e.preventDefault();
+    const input = e.target.elements.name;
+    const name = input.value.trim();
+    if (!name) return;
+    input.value = "";
+    input.blur();
+    op({ op: "addColumn", name });
+  } },
+    el("input", { name: "name", maxlength: 40, placeholder: "+ Add another list", "aria-label": "New list name" }),
+    el("button", { class: "btn small" }, "Add list"));
+}
+
+document.addEventListener("click", (e) => {
+  if (openMenu && !e.target.closest(".col-menu, .col-more")) { openMenu = null; renderBoard(); }
+});
 
 function cardEl(card) {
   const m = state.meta;
@@ -178,10 +256,21 @@ function cardEl(card) {
 
 function wireDrop(colEl, cardsEl, col) {
   colEl.addEventListener("dragover", (e) => { e.preventDefault(); colEl.classList.add("drop"); });
+  const dropList = (e) => {
+    const listId = e.dataTransfer.getData("application/x-list");
+    if (!listId || listId === col) return true;
+    const cols = state.meta.columns.map((c) => c.id);
+    const r = colEl.getBoundingClientRect();
+    let index = cols.indexOf(col) + (e.clientX > r.left + r.width / 2 ? 1 : 0);
+    if (cols.indexOf(listId) < index) index--;
+    op({ op: "moveColumn", colId: listId, index });
+    return true;
+  };
   colEl.addEventListener("dragleave", (e) => { if (!colEl.contains(e.relatedTarget)) colEl.classList.remove("drop"); });
   colEl.addEventListener("drop", (e) => {
     e.preventDefault();
     colEl.classList.remove("drop");
+    if (e.dataTransfer.types.includes("application/x-list")) return dropList(e);
     const id = e.dataTransfer.getData("text/plain");
     if (!id) return;
     // index among the column's cards (excluding the dragged one), based on pointer Y
@@ -208,6 +297,9 @@ function openDrawer(id) {
     el("div", { class: "row", style: "flex-wrap:nowrap" },
       el("label", { class: "field", style: "flex:1" }, "Tag", el("input", { id: "dTag", maxlength: 40, placeholder: "e.g. Live2D rig", onchange: (e) => op({ op: "updateCard", id, tag: e.target.value }) })),
       el("label", { class: "field", style: "flex:1" }, "Due date", el("input", { id: "dDue", type: "date", onchange: (e) => op({ op: "updateCard", id, due: e.target.value }) }))),
+    el("label", { class: "field" }, "Description (your client sees this)",
+      el("textarea", { id: "dDesc", maxlength: 2000, rows: 4, placeholder: "What you're making, what's included, anything the client should know.",
+        onchange: (e) => op({ op: "updateCard", id, description: e.target.value }) })),
     el("div", { class: "stack" },
       el("h2", {}, "Stages"),
       el("div", { class: "stages", id: "dStages" }),
@@ -244,6 +336,7 @@ function updateDrawer() {
   set("dTitle", card.title);
   set("dTag", card.tag);
   set("dDue", card.due);
+  set("dDesc", card.description || "");
   $("dPreview").href = clientLink(card);
   $("dStages").replaceChildren(
     ...card.stages.map((s) =>

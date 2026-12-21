@@ -8,6 +8,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/chat.css" />
+  <link rel="stylesheet" href="/board-extras.css" />
 </head>
 <body>
   <div class="wrap">
@@ -46,10 +47,18 @@
         <span class="tag hidden" id="cTag"></span>
         <div style="font-size:18px;font-weight:600" id="cTitle"></div>
         <div class="row"><span class="pill" id="cColumn"></span><span class="muted small" id="cDue"></span></div>
+        <p class="desc hidden" id="cDesc"></p>
         <div class="bar"><i id="cBar" style="width:0"></i></div>
         <div class="muted small" id="cProgress"></div>
         <div class="stages" id="cStages"></div>
       </div>
+    </section>
+
+    <section class="panel stack" style="margin-top:18px">
+      <h2>The queue</h2>
+      <div style="font-weight:600" id="qSummary"></div>
+      <div class="muted small">Every project on the artist's board. Other clients' projects stay private, so they show as blank slots.</div>
+      <div class="queue" id="queue"></div>
     </section>
   </div>
   <div class="conn muted" id="conn"></div>
