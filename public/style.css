@@ -194,3 +194,12 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 .hero h1 { font-family: var(--serif); font-style: italic; font-weight: 600; font-size: 40px; margin: 0; line-height: 1.05; }
 .hero .logo { width: 72px; height: 72px; font-size: 36px; }
 .sparkle { color: var(--accent); letter-spacing: .4em; font-size: 12px; }
+
+/* Accounts */
+.hero.auth { max-width: 440px; }
+.hero.auth form { text-align: left; margin-top: 4px; }
+.hero.auth .seg { margin: 6px 0 2px; }
+.error { color: var(--danger); margin: 0; }
+.boards { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.boards select { width: auto; max-width: 240px; padding: 4px 10px; font-size: 13px; }
+.account-panel h3 { margin: 6px 0 0; font-size: 13px; }

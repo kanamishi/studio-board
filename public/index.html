@@ -9,31 +9,73 @@
 </head>
 <body>
   <main class="center">
-    <div class="hero">
+    <div class="hero auth">
       <div class="logo">🎀</div>
       <div class="sparkle">♡ ✧ ♡</div>
       <h1>Your little studio, live for your clients</h1>
-      <p class="muted">Track client projects on a simple board, and let each client watch you work on their project in real time through a private link. No calls, no accounts.</p>
-      <div class="row" style="justify-content:center">
-        <button class="btn primary" id="create">Create my studio</button>
-        <a class="btn hidden" id="open">Open my studio</a>
+      <p class="muted">Track client projects on a simple board, and let each client watch you work on their project in real time through a private link. Your clients never need an account.</p>
+
+      <div class="seg" id="modeSeg" role="tablist">
+        <button data-mode="login" class="on" role="tab">Log in</button>
+        <button data-mode="signup" role="tab">Create account</button>
       </div>
-      <p class="muted small" id="hint">Your studio is opened with a private link. Bookmark it: it is the only key to your board.</p>
+
+      <form id="authForm" class="stack" autocomplete="on">
+        <label class="field signup-only hidden">Your artist name (clients see this)
+          <input name="displayName" maxlength="60" placeholder="e.g. Mia Draws" autocomplete="nickname" />
+        </label>
+        <label class="field">Username
+          <input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,23}" autocomplete="username" autocapitalize="none" spellcheck="false" />
+        </label>
+        <label class="field">Password
+          <input name="password" type="password" required minlength="8" maxlength="200" autocomplete="current-password" />
+        </label>
+        <p class="muted small signup-only hidden">At least 8 characters. There is no email reset yet, so keep it somewhere safe.</p>
+        <p class="error small hidden" id="err" role="alert"></p>
+        <button class="btn primary" id="submit">Log in</button>
+      </form>
     </div>
   </main>
   <script type="module">
-    const saved = localStorage.getItem("studioLink");
-    const openBtn = document.getElementById("open");
-    if (saved) { openBtn.href = saved; openBtn.classList.remove("hidden"); }
-    document.getElementById("create").addEventListener("click", async (e) => {
-      if (saved && !confirm("You already have a studio on this browser. Create a new, separate one?")) return;
-      e.target.disabled = true;
-      const res = await fetch("/api/studios", { method: "POST" });
-      if (!res.ok) { e.target.disabled = false; alert("Could not create a studio. Try again."); return; }
-      const { studioId, adminKey } = await res.json();
-      const link = `/studio#s=${studioId}&k=${adminKey}`;
-      localStorage.setItem("studioLink", link);
-      location.href = link;
+    // Already logged in? Go straight to the studio.
+    const me = await fetch("/api/me");
+    if (me.ok) location.replace("/studio" + location.hash);
+
+    let mode = "login";
+    const form = document.getElementById("authForm");
+    const err = document.getElementById("err");
+    const setMode = (m) => {
+      mode = m;
+      for (const b of document.querySelectorAll("#modeSeg button")) b.classList.toggle("on", b.dataset.mode === m);
+      for (const n of document.querySelectorAll(".signup-only")) n.classList.toggle("hidden", m !== "signup");
+      form.password.autocomplete = m === "signup" ? "new-password" : "current-password";
+      document.getElementById("submit").textContent = m === "signup" ? "Create my studio" : "Log in";
+      err.classList.add("hidden");
+    };
+    document.getElementById("modeSeg").addEventListener("click", (e) => e.target.dataset.mode && setMode(e.target.dataset.mode));
+    if (new URLSearchParams(location.search).get("signup") !== null) setMode("signup");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("submit");
+      btn.disabled = true;
+      err.classList.add("hidden");
+      const body = { username: form.username.value, password: form.password.value };
+      if (mode === "signup") body.displayName = form.displayName.value;
+      try {
+        const res = await fetch(mode === "signup" ? "/api/signup" : "/api/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Something went wrong. Try again.");
+        location.href = "/studio" + location.hash;
+      } catch (e) {
+        err.textContent = e.message;
+        err.classList.remove("hidden");
+        btn.disabled = false;
+      }
     });
   </script>
 </body>

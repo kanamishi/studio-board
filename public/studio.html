@@ -14,13 +14,17 @@
       <div class="brand">
         <div class="logo">🎀</div>
         <div>
-          <input class="name-input" id="studioName" maxlength="60" aria-label="Studio name" />
-          <div class="sub">Artist view · only you can see this page</div>
+          <h1 id="artistName">…</h1>
+          <div class="boards">
+            <select id="boardSelect" aria-label="Board"></select>
+            <button class="btn small" id="renameBoard" title="Rename this board">Rename</button>
+            <button class="btn small" id="newBoard" title="Start another board, for example for a different kind of work">New board</button>
+          </div>
         </div>
       </div>
       <div class="row">
         <span class="pill" id="statusPill"><span class="dot"></span><span>Offline</span></span>
-        <button class="btn" id="copyMine" title="Copy this page's private link so you can open it on another device">Copy my artist link</button>
+        <button class="btn" id="accountBtn">Account</button>
       </div>
     </header>
 

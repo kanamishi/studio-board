@@ -1,19 +1,59 @@
 import { connect, hashParams, el, toast, copy, ago, fmtDate, COLUMN_LABELS, renderNotes, ICE_SERVERS } from "/common.js";
 
-const { s: studioId, k: adminKey } = hashParams();
-if (!studioId || !adminKey) {
-  document.body.replaceChildren(el("main", { class: "center" }, el("div", { class: "hero" },
-    el("h1", {}, "This link is incomplete"), el("a", { href: "/" }, "Go to the start page"))));
-  throw new Error("missing link params");
-}
-localStorage.setItem("studioLink", `/studio#s=${studioId}&k=${adminKey}`);
-
+// ---------- account and board ----------
 const $ = (id) => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "content-type": "application/json", ...(opts.headers || {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) location.replace("/" + location.hash);
+  if (!res.ok) throw new Error(data.error || "Something went wrong");
+  return data;
+};
+
+let me;
+try {
+  me = await api("/api/me");
+} catch {
+  throw new Error("not logged in"); // api() is already sending them to the log in page
+}
+
+// An old private artist link (from before accounts) was opened: add that board to this account.
+const params = hashParams();
+if (params.s && params.k) {
+  try {
+    me = await api("/api/boards/claim", { method: "POST", body: { link: location.href } });
+    localStorage.removeItem("studioLink");
+    toast("That board is now part of your account. Its old artist link no longer works.");
+  } catch (e) {
+    toast(e.message);
+  }
+  history.replaceState(null, "", `/studio#b=${params.s}`);
+}
+
+if (!me.boards.length) me = await api("/api/boards", { method: "POST", body: { name: "My board" } });
+const wanted = hashParams().b || localStorage.getItem("lastBoard");
+const studioId = (me.boards.find((b) => b.id === wanted) || me.boards[0]).id;
+localStorage.setItem("lastBoard", studioId);
+if (hashParams().b !== studioId) history.replaceState(null, "", `/studio#b=${studioId}`);
+window.addEventListener("hashchange", () => location.reload());
+
+function renderAccount() {
+  $("artistName").textContent = me.displayName;
+  const sel = $("boardSelect");
+  sel.replaceChildren(...me.boards.map((b) => el("option", { value: b.id }, b.name)));
+  sel.value = studioId;
+}
+renderAccount();
+
 let state = null; // { meta, cards, viewers, you }
 let openCardId = null;
 let filter = "";
 
-const sock = connect(studioId, { role: "artist", key: adminKey }, {
+const sock = connect(studioId, { role: "artist" }, {
   onMessage(msg) {
     if (msg.t === "state") {
       state = msg;
@@ -34,8 +74,12 @@ const clientLink = (card) => `${location.origin}/view#s=${studioId}&c=${card.id}
 // ---------- rendering ----------
 function render() {
   const { meta, cards } = state;
-  document.title = `${meta.name} · Studio`;
-  if (document.activeElement !== $("studioName")) $("studioName").value = meta.name;
+  document.title = `${meta.name} · ${me.displayName}`;
+  const listed = me.boards.find((b) => b.id === studioId);
+  if (listed && listed.name !== meta.name) {
+    listed.name = meta.name;
+    renderAccount();
+  }
 
   const pill = $("statusPill");
   const label = { working: "Working", break: "On a break", offline: "Offline" }[meta.status];
@@ -146,6 +190,7 @@ function openDrawer(id) {
   const card = state.cards.find((c) => c.id === id);
   if (!card) return;
   const d = $("drawer");
+  d.classList.remove("account-panel");
   d.replaceChildren(
     el("div", { class: "row", style: "justify-content:space-between" },
       el("h2", { style: "margin:0;font-size:15px" }, "Project"),
@@ -214,17 +259,97 @@ function closeDrawer() {
   $("backdrop").classList.remove("open");
 }
 
+// ---------- account panel (uses the same side drawer) ----------
+function openAccount() {
+  openCardId = null;
+  const d = $("drawer");
+  const form = (onsubmit, ...kids) => el("form", { class: "stack", onsubmit: async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button");
+    btn.disabled = true;
+    try { await onsubmit(e.target.elements, e.target); } catch (err) { toast(err.message); }
+    btn.disabled = false;
+  } }, ...kids);
+  const board = me.boards.find((b) => b.id === studioId);
+  d.replaceChildren(
+    el("div", { class: "row", style: "justify-content:space-between" },
+      el("h2", { style: "margin:0;font-size:15px" }, "Account"),
+      el("button", { class: "btn small", onclick: closeDrawer }, "Close")),
+    el("div", { class: "muted small" }, `Logged in as @${me.username}`),
+    form(async (f) => {
+      me = await api("/api/me", { method: "PATCH", body: { displayName: f.displayName.value } });
+      renderAccount();
+      toast("Name saved. Your clients see it now.");
+    },
+      el("label", { class: "field" }, "Artist name (clients see this)",
+        el("input", { name: "displayName", maxlength: 60, value: me.displayName })),
+      el("button", { class: "btn" }, "Save name")),
+    form(async (f, node) => {
+      await api("/api/me/password", { method: "POST", body: { current: f.current.value, next: f.next.value } });
+      node.reset();
+      toast("Password changed. Other devices were logged out.");
+    },
+      el("h3", {}, "Change password"),
+      el("input", { name: "current", type: "password", placeholder: "Current password", autocomplete: "current-password", required: true }),
+      el("input", { name: "next", type: "password", placeholder: "New password (8+ characters)", autocomplete: "new-password", minlength: 8, required: true }),
+      el("button", { class: "btn" }, "Change password")),
+    form(async (f) => {
+      const res = await api("/api/boards/claim", { method: "POST", body: { link: f.link.value } });
+      localStorage.removeItem("studioLink");
+      location.hash = `b=${res.boardId}`;
+    },
+      el("h3", {}, "Add a board from an old artist link"),
+      el("div", { class: "muted small" }, "Made a studio before accounts existed? Paste its private artist link to keep it here. The old link stops working."),
+      el("input", { name: "link", placeholder: "https://…/studio#s=…&k=…", value: localStorage.getItem("studioLink") || "", required: true }),
+      el("button", { class: "btn" }, "Add board")),
+    el("div", { class: "row" },
+      el("button", { class: "btn", onclick: async () => {
+        await fetch("/api/logout", { method: "POST" });
+        location.href = "/";
+      } }, "Log out"),
+      el("button", { class: "btn danger", onclick: async () => {
+        if (!confirm(`Delete the board "${board?.name}" and every project on it? Client links stop working. This cannot be undone.`)) return;
+        try {
+          me = await api(`/api/boards/${studioId}`, { method: "DELETE" });
+          localStorage.removeItem("lastBoard");
+          location.hash = me.boards[0] ? `b=${me.boards[0].id}` : "";
+          if (!me.boards[0]) location.reload();
+        } catch (e) { toast(e.message); }
+      } }, "Delete this board"))
+  );
+  d.classList.add("account-panel");
+  $("backdrop").classList.add("open");
+  d.classList.add("open");
+}
+
 // ---------- controls ----------
 $("backdrop").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
-$("studioName").addEventListener("change", (e) => op({ op: "setStudio", name: e.target.value }));
+$("boardSelect").addEventListener("change", (e) => {
+  if (sharing && !confirm("Switching boards stops your live screen. Switch anyway?")) return renderAccount();
+  location.hash = `b=${e.target.value}`;
+});
+$("renameBoard").addEventListener("click", () => {
+  const name = prompt("Board name (only you see this):", state?.meta.name ?? "");
+  if (name && name.trim()) op({ op: "setStudio", name });
+});
+$("newBoard").addEventListener("click", async () => {
+  const name = prompt("Name for the new board, for example \"Live2D commissions\":");
+  if (!name || !name.trim()) return;
+  try {
+    const res = await api("/api/boards", { method: "POST", body: { name } });
+    location.hash = `b=${res.boardId}`;
+  } catch (e) {
+    toast(e.message);
+  }
+});
+$("accountBtn").addEventListener("click", openAccount);
 $("statusSeg").addEventListener("click", (e) => { if (e.target.dataset.v) op({ op: "setStudio", status: e.target.dataset.v }); });
 $("activeCard").addEventListener("change", (e) => op({ op: "setStudio", activeCardId: e.target.value || null }));
 $("stage").addEventListener("change", (e) => op({ op: "setStudio", stage: e.target.value }));
 $("stage").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
 $("discreet").addEventListener("change", (e) => op({ op: "setStudio", discreet: e.target.checked }));
 $("search").addEventListener("input", (e) => { filter = e.target.value; renderBoard(); });
-$("copyMine").addEventListener("click", () => copy(location.href, "Your private artist link was copied. Don't share it."));
 $("newCard").addEventListener("click", () => {
   const title = prompt("Project name (for example the client's name and what you're making):");
   if (title && title.trim()) op({ op: "createCard", title, tag: "" });

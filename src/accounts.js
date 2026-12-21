@@ -1,0 +1,120 @@
+// Artist accounts: validation, password hashing and session tokens.
+// Pure WebCrypto, no Cloudflare APIs, so it can be unit-tested with node.
+
+import { randomId, safeEqual } from "./board.js";
+
+// Cloudflare Workers caps PBKDF2 at 100,000 iterations.
+export const PBKDF2_ITERATIONS = 100_000;
+export const SESSION_DAYS = 30;
+export const MAX_SESSIONS = 20;
+export const MAX_BOARDS = 20;
+export const MIN_PASSWORD = 8;
+
+export class AccountError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const USERNAME = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+
+// Usernames are case-insensitive: "Mia" and "mia" are the same account.
+export function normalizeUsername(v) {
+  return typeof v === "string" ? v.trim().toLowerCase() : "";
+}
+
+export function checkUsername(v) {
+  const u = normalizeUsername(v);
+  if (!USERNAME.test(u)) {
+    throw new AccountError("Usernames are 3 to 24 letters, numbers, - or _, starting with a letter or number");
+  }
+  return u;
+}
+
+export function checkPassword(v) {
+  if (typeof v !== "string" || v.length < MIN_PASSWORD) {
+    throw new AccountError(`Passwords need at least ${MIN_PASSWORD} characters`);
+  }
+  if (v.length > 200) throw new AccountError("That password is too long");
+  return v;
+}
+
+export function cleanDisplayName(v, fallback) {
+  const s = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  return s || fallback;
+}
+
+export function cleanBoardName(v) {
+  const s = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  return s || "My board";
+}
+
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+
+export async function hashPassword(password, salt = randomId(16), iterations = PBKDF2_ITERATIONS) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations },
+    key,
+    256
+  );
+  return { salt, iterations, hash: b64(bits) };
+}
+
+export async function verifyPassword(password, stored) {
+  if (typeof password !== "string" || !stored) return false;
+  const { hash } = await hashPassword(password, stored.salt, stored.iterations);
+  return safeEqual(hash, stored.hash);
+}
+
+// Session tokens are stored hashed, so a storage leak doesn't hand out logins.
+export async function sha256(text) {
+  return b64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+
+export function newSessionToken() {
+  return randomId(24);
+}
+
+// Cookie value is "<username>.<token>" so the worker knows which account to ask.
+export function parseSessionCookie(header) {
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k !== "sb_session") continue;
+    const v = rest.join("=");
+    const dot = v.indexOf(".");
+    if (dot < 1) return null;
+    const username = v.slice(0, dot);
+    const token = v.slice(dot + 1);
+    if (!USERNAME.test(username) || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+    return { username, token };
+  }
+  return null;
+}
+
+export function sessionCookie(username, token, secure) {
+  const maxAge = SESSION_DAYS * 86400;
+  return `sb_session=${username}.${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+}
+
+export function clearSessionCookie(secure) {
+  return `sb_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
+}
+
+// Failed logins: a few free tries, then a growing wait (1 min, 2, 4 … up to 1 h).
+export function lockoutUntil(failures, now = Date.now()) {
+  if (failures < 5) return 0;
+  const minutes = Math.min(60, 2 ** (failures - 5));
+  return now + minutes * 60_000;
+}
+
+// The account record as the artist's own browser sees it. No hashes, no keys.
+export function publicAccount(acc) {
+  return {
+    username: acc.username,
+    displayName: acc.displayName,
+    boards: acc.boards.map(({ id, name }) => ({ id, name })),
+  };
+}
