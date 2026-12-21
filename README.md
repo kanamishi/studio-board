@@ -7,6 +7,7 @@ A work board for freelance artists with a private, low-latency live screen for c
 - **Artist accounts.** You sign up with a username and password and log in from any device. Clients never need an account: they open their private link. Client links can be reset at any time from the project panel.
 - **Your name, not "My studio".** Clients see your artist name. Change it under **Account**.
 - **Several boards.** Keep separate boards (for example "Live2D commissions" and "Illustrations"), each with its own client projects. Board names are only shown to you.
+- **Live chat** with each client: a little message window on both pages, with pop-ups, a soft chime (can be muted), typing dots, "Seen" receipts and unread counts. Each project's chat is private to you and that client. Optional desktop alerts when the tab is in the background.
 - **Discreet mode** hides what you're working on: clients only see "In the studio".
 
 Live video goes straight from your browser to the client's browser (WebRTC), so delay is usually well under a second and the server never handles video.
@@ -50,6 +51,7 @@ npm run test:e2e   # accounts, links, privacy between clients, stream signaling,
 | Board rules and what each client is allowed to see | `src/board.js` |
 | Artist page | `public/studio.html`, `public/studio.js` |
 | Client page | `public/view.html`, `public/view.js` |
+| Chat window and pop-ups (both pages) | `public/chat.js`, `public/chat.css` |
 
 ## Data model (other features build on this)
 

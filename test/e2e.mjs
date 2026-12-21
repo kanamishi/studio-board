@@ -18,7 +18,7 @@ function open(studioId, auth, headers) {
     const i = inbox.findIndex(pred);
     if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("timeout waiting for message")), ms);
+      const t = setTimeout(() => reject(new Error("timeout waiting for message: " + pred)), ms);
       waiters.push({ pred, resolve: (m) => { clearTimeout(t); resolve(m); } });
     });
   };
@@ -106,6 +106,36 @@ client.json({ t: "note", text: "Love it!" });
 st = await artist.next((m) => m.t === "state" && m.cards.some((c) => c.notes.length));
 assert.equal(st.cards.find((c) => c.id === alice.id).notes[0].text, "Love it!");
 
+// Live chat: a chat event pops up for the artist, with unread count, typing and read receipts
+const popped = await artist.next((m) => m.t === "chat");
+assert.equal(popped.cardId, alice.id);
+assert.equal(popped.cardTitle, "Alice rig");
+assert.equal(popped.note.from, "client");
+assert.equal(st.cards.find((c) => c.id === alice.id).unread, 1);
+const bobClient = await open(studioId, { role: "client", cardId: bob.id, key: bob.clientKey });
+await bobClient.next((m) => m.t === "state");
+client.json({ t: "typing" });
+assert.equal((await artist.next((m) => m.t === "typing")).cardId, alice.id);
+artist.json({ t: "typing", cardId: alice.id });
+await client.next((m) => m.t === "typing");
+artist.json({ t: "read", cardId: alice.id });
+st = await artist.next((m) => m.t === "state" && m.cards.find((c) => c.id === alice.id).unread === 0);
+cs = await client.next((m) => m.t === "state" && m.card.seenByArtist > 0);
+artist.json({ t: "chat", cardId: alice.id, text: "Thank you ♡" });
+const reply = await client.next((m) => m.t === "chat" && m.note.from === "artist");
+assert.equal(reply.note.text, "Thank you ♡");
+assert.ok(!("cardTitle" in reply));
+cs = await client.next((m) => m.t === "state" && m.card.unread === 1);
+// Bob's client never sees Alice's chat or typing
+await new Promise((r) => setTimeout(r, 300));
+assert.ok(!bobClient.drain().some((m) => m.t === "chat" || m.t === "typing" || JSON.stringify(m).includes("Love it")), "chat is private per project");
+// Flood guard
+for (let i = 0; i < 15; i++) client.json({ t: "chat", text: `spam ${i}` });
+await client.next((m) => m.t === "error" && /slow down/i.test(m.error));
+bobClient.close();
+artist.drain();
+client.drain();
+
 // Clients can't run artist ops
 client.json({ t: "op", op: { op: "deleteCard", id: alice.id } });
 
@@ -152,10 +182,10 @@ st = await artist3.next((m) => m.t === "state");
 assert.equal(st.meta.stage, "Hair physics");
 
 // Renaming the artist reaches connected clients of every board
-const bobClient = await open(studioId, { role: "client", cardId: bob.id, key: bob.clientKey });
-await bobClient.next((m) => m.t === "state");
+const bobClient2 = await open(studioId, { role: "client", cardId: bob.id, key: bob.clientKey });
+await bobClient2.next((m) => m.t === "state");
 assert.equal((await call("/api/me", { method: "PATCH", body: { displayName: "Mia ✿" }, cookie })).status, 200);
-cs = await bobClient.next((m) => m.t === "state" && m.studio.name === "Mia ✿");
+cs = await bobClient2.next((m) => m.t === "state" && m.studio.name === "Mia ✿");
 
 // Renaming a board from the board page updates the account's board list
 artist3.json({ t: "op", op: { op: "setStudio", name: "Rigs" } });
@@ -166,7 +196,7 @@ assert.equal(me.boards.find((b) => b.id === studioId).name, "Rigs");
 // Deleting a board kicks its clients and removes it from the account
 const del = await call(`/api/boards/${studioId}`, { method: "DELETE", cookie });
 assert.deepEqual(del.data.boards.map((b) => b.id), [otherBoard]);
-assert.equal((await bobClient.closed).code, 4004);
+assert.equal((await bobClient2.closed).code, 4004);
 assert.equal((await call(`/api/boards/${otherBoard}`, { method: "DELETE", cookie: intruder.cookie })).status, 404, "can't delete others' boards");
 
 // Changing the password logs out other sessions

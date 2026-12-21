@@ -1,4 +1,5 @@
-import { connect, hashParams, el, toast, copy, ago, fmtDate, COLUMN_LABELS, renderNotes, ICE_SERVERS } from "/common.js";
+import { connect, hashParams, el, toast, copy, ago, fmtDate, COLUMN_LABELS, ICE_SERVERS } from "/common.js";
+import { createChat } from "/chat.js";
 
 // ---------- account and board ----------
 const $ = (id) => document.getElementById(id);
@@ -59,7 +60,9 @@ const sock = connect(studioId, { role: "artist" }, {
       state = msg;
       render();
       syncPeers();
-    } else if (msg.t === "signal") onSignal(msg.from, msg.data);
+    } else if (msg.t === "chat") chat.onMessage(msg);
+    else if (msg.t === "typing") chat.onTyping(msg);
+    else if (msg.t === "signal") onSignal(msg.from, msg.data);
     else if (msg.t === "error") toast(msg.error);
   },
   onStatus(s, reason) {
@@ -68,6 +71,7 @@ const sock = connect(studioId, { role: "artist" }, {
   },
 });
 const op = (o) => sock.send({ t: "op", op: o });
+const chat = createChat({ role: "artist", send: sock.send });
 
 const clientLink = (card) => `${location.origin}/view#s=${studioId}&c=${card.id}&k=${card.clientKey}`;
 
@@ -94,6 +98,7 @@ function render() {
   renderStreamInfo();
   renderBoard();
   if (openCardId) updateDrawer();
+  chat.update(cards.map((c) => ({ id: c.id, title: c.title, notes: c.notes, unread: c.unread, seen: c.seenByClient })));
 }
 
 function fillSelect(select, cards, value, emptyLabel) {
@@ -141,8 +146,6 @@ function renderBoard() {
 function cardEl(card) {
   const m = state.meta;
   const watching = viewersOf(card.id);
-  const lastClientNote = [...card.notes].reverse().find((n) => n.from === "client");
-  const unread = card.notes.length && card.notes[card.notes.length - 1].from === "client";
   const node = el("div", { class: "card" + (m.activeCardId === card.id ? " active" : ""), draggable: "true", "data-id": card.id },
     card.tag && el("span", { class: "tag" }, card.tag),
     el("div", { class: "title" }, card.title),
@@ -152,10 +155,12 @@ function cardEl(card) {
       el("span", {}, `${card.progress}%`)),
     el("div", { class: "meta" },
       el("span", {}, card.due ? `Due ${fmtDate(card.due)}` : `Updated ${ago(card.updatedAt)}`),
-      watching ? el("span", { class: "badge" }, `● ${watching} watching`) : unread ? el("span", { class: "badge" }, "New message") : lastClientNote ? el("span", {}, "💬") : null),
+      watching ? el("span", { class: "badge" }, `● ${watching} watching`) : null),
     el("div", { class: "actions" },
       el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); copy(clientLink(card), "Client link copied"); } }, "Copy client link"),
-      el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); openDrawer(card.id); } }, "Open"))
+      el("button", { class: "btn small", onclick: (e) => { e.stopPropagation(); openDrawer(card.id); } }, "Open"),
+      el("button", { class: "btn small" + (card.unread ? " primary" : ""), title: "Chat with this client", onclick: (e) => { e.stopPropagation(); chat.open(card.id); } },
+        card.unread ? `💌 ${card.unread} new` : "💬 Chat"))
   );
   node.addEventListener("dblclick", () => openDrawer(card.id));
   node.addEventListener("dragstart", (e) => {
@@ -209,14 +214,8 @@ function openDrawer(id) {
         input.value = "";
       } }, el("input", { name: "stage", maxlength: 80, placeholder: "Add a stage, e.g. Sketch" }), el("button", { class: "btn" }, "Add"))),
     el("div", { class: "stack" },
-      el("h2", {}, "Messages with this client"),
-      el("div", { class: "notes", id: "dNotes" }),
-      el("form", { class: "row", style: "flex-wrap:nowrap", onsubmit: (e) => {
-        e.preventDefault();
-        const input = e.target.elements.note;
-        if (input.value.trim()) op({ op: "note", id, text: input.value });
-        input.value = "";
-      } }, el("input", { name: "note", maxlength: 1000, placeholder: "Write to the client…" }), el("button", { class: "btn" }, "Send"))),
+      el("h2", {}, "Chat"),
+      el("div", {}, el("button", { class: "btn", id: "dChat", onclick: () => { closeDrawer(); chat.open(id); } }, "💬 Chat with this client"))),
     el("div", { class: "stack" },
       el("h2", {}, "Client link"),
       el("div", { class: "row" },
@@ -250,7 +249,7 @@ function updateDrawer() {
         el("button", { class: "x", title: "Remove stage", onclick: (e) => { e.preventDefault(); op({ op: "removeStage", id: card.id, stageId: s.id }); } }, "✕")))
   );
   if (!card.stages.length) $("dStages").append(el("div", { class: "muted small" }, "No stages yet. Progress is based on finished stages."));
-  renderNotes($("dNotes"), card.notes, "artist");
+  $("dChat").textContent = card.unread ? `💌 Chat with this client · ${card.unread} new` : "💬 Chat with this client";
 }
 
 function closeDrawer() {
@@ -324,7 +323,7 @@ function openAccount() {
 
 // ---------- controls ----------
 $("backdrop").addEventListener("click", closeDrawer);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("drawer").classList.contains("open")) closeDrawer(); });
 $("boardSelect").addEventListener("change", (e) => {
   if (sharing && !confirm("Switching boards stops your live screen. Switch anyway?")) return renderAccount();
   location.hash = `b=${e.target.value}`;
