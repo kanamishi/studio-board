@@ -5,6 +5,7 @@ import {
   markRead,
   artistView,
   clientView,
+  normalize,
   newStudio,
   randomId,
   safeEqual,
@@ -407,6 +408,7 @@ export class Studio extends DurableObject {
     this.chatTimes = new Map(); // "artist" or "client:<cardId>" -> recent send times (in memory only)
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get("state")) ?? null;
+      normalize(this.state); // older boards get editable lists in memory; saved on the next change
     });
   }
 

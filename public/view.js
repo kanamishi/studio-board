@@ -1,4 +1,4 @@
-import { connect, hashParams, el, fmtDate, ago, COLUMN_LABELS, ICE_SERVERS } from "/common.js";
+import { connect, hashParams, el, fmtDate, ago, ICE_SERVERS } from "/common.js";
 import { createChat } from "/chat.js";
 
 const { s: studioId, c: cardId, k: key } = hashParams();
@@ -33,7 +33,7 @@ const sock = connect(studioId, { role: "client", cardId, key }, {
 const chat = createChat({ role: "client", send: sock.send });
 let paused = false;
 
-function render({ studio, card, live: isLive, paused: isPaused }) {
+function render({ studio, card, queue, live: isLive, paused: isPaused }) {
   document.title = `${card.title} · ${studio.name}`;
   $("studioName").textContent = studio.name;
 
@@ -52,7 +52,10 @@ function render({ studio, card, live: isLive, paused: isPaused }) {
   $("cTag").textContent = card.tag;
   $("cTag").classList.toggle("hidden", !card.tag);
   $("cTitle").textContent = card.title;
-  $("cColumn").textContent = COLUMN_LABELS[card.column];
+  $("cColumn").textContent = card.columnName;
+  $("cDesc").textContent = card.description || "";
+  $("cDesc").classList.toggle("hidden", !card.description);
+  renderQueue(queue || []);
   $("cDue").textContent = card.due ? `Due ${fmtDate(card.due)}` : "";
   $("cBar").style.width = `${card.progress}%`;
   $("cProgress").textContent = card.stages.length ? `${card.progress}% · ${card.stages.filter((s) => s.done).length} of ${card.stages.length} stages done` : `${card.progress}%`;
@@ -69,6 +72,34 @@ function render({ studio, card, live: isLive, paused: isPaused }) {
       ? "The artist paused the screen for a moment ♡ It will come back here on its own."
       : "Connecting to the live screen…";
   updatePlayer();
+}
+
+// Where this project sits on the artist's board. Other clients' projects are blank slots:
+// the server never sends their names or details.
+const MAX_SLOTS = 10;
+function renderQueue(queue) {
+  const mine = queue.find((q) => q.yours);
+  let summary = "";
+  if (mine && mine.done) summary = `Your project is in "${mine.name}" ♡`;
+  else if (mine && mine.yours === 1) summary = `You're first in "${mine.name}" ♡`;
+  else if (mine) summary = `You're #${mine.yours} in "${mine.name}" · ${mine.yours - 1} ${mine.yours === 2 ? "project" : "projects"} ahead of you`;
+  $("qSummary").textContent = summary;
+  $("queue").replaceChildren(
+    ...queue.map((q) => {
+      const slots = [];
+      const shown = Math.min(q.count, MAX_SLOTS);
+      for (let i = 1; i <= shown; i++) {
+        // keep "you" visible even when the list is longer than the slots we draw
+        const isYou = q.yours && (q.yours <= MAX_SLOTS ? i === q.yours : i === shown);
+        slots.push(el("div", { class: "q-slot" + (isYou ? " you" : ""), title: isYou ? "Your project" : "Another client's project" },
+          isYou ? `You · #${q.yours}` : ""));
+      }
+      if (q.count > shown) slots.splice(shown - (q.yours > MAX_SLOTS ? 1 : 0), 0, el("div", { class: "q-more" }, `+${q.count - shown} more`));
+      return el("div", { class: "q-col" + (q.yours ? " mine" : "") },
+        el("div", { class: "q-head" }, el("span", {}, q.name), el("span", { class: "count" }, q.count)),
+        el("div", { class: "q-slots" }, slots.length ? slots : el("div", { class: "q-empty" }, "Empty")));
+    })
+  );
 }
 
 // The connection stays open while paused, so the picture returns instantly; we just cover it.
