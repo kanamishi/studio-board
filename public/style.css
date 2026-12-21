@@ -4,7 +4,7 @@
    Only two ornaments: Alex's bow (img/bow-light.png / bow-dark.png) and a lace edge (an SVG mask in the theme colour). */
 :root {
   --bg: #fbf6f7;
-  --check: #eeb9cc17;        /* faint gingham */
+  --pattern: #e3a9bf80;     /* dotted heart lattice */
   --surface: #ffffff;
   --surface-2: #fcf4f7;      /* insets, columns */
   --surface-3: #f7e9ef;
@@ -42,7 +42,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #121118;
-  --check: #b18cff07;
+  --pattern: #b18cff2e;
   --surface: #1b1a23;
   --surface-2: #22212c;
   --surface-3: #2b2938;
@@ -67,15 +67,12 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; color: var(--text); }
-html { background: var(--bg); }
-body {
-  font: 14px/1.55 "Nunito", ui-rounded, system-ui, sans-serif;
-  min-height: 100vh;
-  background:
-    linear-gradient(90deg, var(--check) 50%, transparent 0) 0 0 / 28px 28px,
-    linear-gradient(var(--check) 50%, transparent 0) 0 0 / 28px 28px,
-    var(--bg);
-  transition: background-color .25s, color .25s;
+html { background: var(--bg); transition: background-color .25s; }
+body { font: 14px/1.55 "Nunito", ui-rounded, system-ui, sans-serif; min-height: 100vh; }
+/* dotted diamond lattice with little hearts, tinted with the theme colour */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--pattern);
+  -webkit-mask: url(/img/hearts-grid.svg) 0 0 / 92px 92px repeat; mask: url(/img/hearts-grid.svg) 0 0 / 92px 92px repeat;
 }
 .wrap, .center { position: relative; }
 
