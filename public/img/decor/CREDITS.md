@@ -10,16 +10,11 @@ which allows free use, modification and redistribution with the notice below.
 | bow.png | Ribbon |
 | heart-bow.png | Heart with ribbon |
 | heart-purple.png | Purple heart (unchanged) |
-| heart-black.png | Black heart (unchanged) |
 | sparkles.png | Sparkles |
 | moon.png | Crescent moon |
 | butterfly.png | Butterfly |
 | cat.png | Black cat (unchanged) |
 | bunny.png | Rabbit face (unchanged) |
-| cupcake.png | Cupcake |
-| teacup.png | Teacup without handle |
-| star.png | Star |
-| letter.png | Love letter |
 
 `../lace.svg` and `/favicon.svg` were drawn for this project.
 

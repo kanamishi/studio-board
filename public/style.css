@@ -6,7 +6,9 @@
   --bg: #110a19;
   --bg-2: #1a1026;
   --text: #eee4fb;
-  --ink: #eee4fb;            /* kept for older rules */
+  --ink: #7a5ca8;            /* outline colour used by older / add-on rules */
+  --accent-ink: #fff;
+  --drop: 0 14px 30px -12px #000c;
   --muted: #a896c6;
   --panel: #1d1329;          /* window body */
   --panel-2: #271a38;        /* inset areas */
@@ -246,6 +248,11 @@ header.top::after {
 .card:hover { transform: translateY(-3px) rotate(-.5deg); border-color: var(--line); box-shadow: 0 14px 24px -12px #000, 0 0 20px -8px #9b62ff88; }
 .card:hover::before { transform: rotate(-14deg) scale(1.15); }
 .card.dragging { opacity: .4; }
+/* an empty list gets a sleepy bunny instead of a blank hole */
+.cards:empty::before {
+  content: ""; justify-self: center; align-self: center; width: 46px; height: 46px; margin-top: 18px;
+  background: url(/img/decor/bunny.png) center / contain no-repeat; opacity: .28; filter: grayscale(.3);
+}
 .card.active { border-color: var(--lilac-2); box-shadow: 0 0 0 3px #8f5ae644, 0 8px 18px -10px #000c; }
 .card.active::before { background-image: url(/img/decor/heart-bow.png); }
 .card .title { font-weight: 800; color: #f6efff; }
@@ -380,3 +387,12 @@ header.top::after {
 .boards { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .boards select { width: auto; max-width: 240px; padding: 4px 12px; font-size: 13px; border-radius: 999px; }
 .account-panel h3 { margin: 6px 0 0; font-size: 13px; }
+
+/* Editable lists + client queue (board-extras.css): dark-theme touches */
+.col-menu { border-width: 1.5px; border-color: var(--line); outline: 1px dashed #8a6dbb66; outline-offset: -5px; }
+.col-menu button, .col-menu-check { border-radius: 10px; color: var(--text); }
+.q-col { border-width: 1.5px; background: var(--gingham), var(--panel-2); }
+.q-col.mine { border-color: var(--lilac); box-shadow: 0 0 18px -6px #c9a6ff88; }
+.q-slot { border-radius: 999px; background: #140d1e; }
+.q-slot.you { border-radius: 999px; border-width: 1.5px; border-color: var(--lilac); background: linear-gradient(180deg, #8f5ae6, #6c3cc2); }
+.desc { color: #ddd0f0; }

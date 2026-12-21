@@ -45,16 +45,11 @@ JOBS = {
     "bow": ("ribbon_3d.png", lambda c: hue_shift(c, -75, .8, .04)),
     "heart-bow": ("heart_with_ribbon_3d.png", lambda c: hue_shift(c, -75, .85)),
     "heart-purple": ("purple_heart_3d.png", None),
-    "heart-black": ("black_heart_3d.png", None),
     "sparkles": ("sparkles_3d.png", lambda c: tint(c, 275, .55, .12)),
     "moon": ("crescent_moon_3d.png", lambda c: tint(c, 270, .35, .1)),
     "butterfly": ("butterfly_3d.png", lambda c: hue_shift(c, -85, .9)),
     "cat": ("black_cat_3d.png", None),
     "bunny": ("rabbit_face_3d.png", None),
-    "cupcake": ("cupcake_3d.png", lambda c: hue_shift(c, -50, .9)),
-    "teacup": ("teacup_without_handle_3d.png", lambda c: hue_shift(c, 160, .6)),
-    "star": ("star_3d.png", lambda c: tint(c, 280, .5, .1)),
-    "letter": ("love_letter_3d.png", lambda c: hue_shift(c, -70, .9)),
 }
 
 OUT.mkdir(parents=True, exist_ok=True)
