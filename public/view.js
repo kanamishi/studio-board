@@ -60,7 +60,7 @@ function render({ studio, card, live: isLive }) {
 
   live = isLive;
   if (!live) hangUp();
-  $("overlay").textContent = live ? "Connecting to the live screen…" : "Not streaming right now. When the artist shares their screen for your project, it shows up here automatically.";
+  $("overlay").textContent = live ? "Connecting to the live screen…" : "Not streaming right now ♡ When the artist shares their screen for your project, it will appear here on its own.";
 }
 
 $("noteForm").addEventListener("submit", (e) => {
