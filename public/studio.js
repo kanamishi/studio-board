@@ -87,7 +87,8 @@ function render() {
 
   const pill = $("statusPill");
   const label = { working: "Working", break: "On a break", offline: "Offline" }[meta.status];
-  pill.replaceChildren(el("span", { class: `dot ${meta.live ? "live" : meta.status}` }), el("span", {}, meta.live ? `${label} · live` : label));
+  const liveLabel = meta.incognito ? "incognito" : "live";
+  pill.replaceChildren(el("span", { class: `dot ${meta.live && !meta.incognito ? "live" : meta.status}` }), el("span", {}, meta.live ? `${label} · ${liveLabel}` : label));
 
   for (const b of $("statusSeg").children) b.classList.toggle("on", b.dataset.v === meta.status);
   fillSelect($("activeCard"), cards, meta.activeCardId, "Nothing specific");
@@ -118,15 +119,18 @@ function viewersOf(cardId) {
 function renderStreamInfo() {
   const info = $("streamInfo");
   const m = state.meta;
+  let text;
   if (sharing && m.live && m.streamerId === state.you) {
     const card = state.cards.find((c) => c.id === m.streamCardId);
     const n = viewersOf(m.streamCardId);
-    info.textContent = `Live for "${card?.title}" · ${n ? `${n} watching` : "nobody watching yet"}`;
+    text = `Live for "${card?.title}" · ${n ? `${n} watching` : "nobody watching yet"}`;
   } else if (m.live) {
-    info.textContent = "Streaming from another tab or device.";
+    text = "Streaming from another tab or device.";
   } else {
-    info.textContent = "Only the client of the chosen project can watch.";
+    text = "Only the client of the chosen project can watch.";
   }
+  if (m.incognito) text += m.live ? " · Incognito is on, so they see a pause screen." : " · Incognito is on: turn it off when you want them to see.";
+  info.textContent = text;
 }
 
 function renderBoard() {
@@ -360,19 +364,73 @@ let sharing = null; // MediaStream
 let streamConfirmed = false; // server has acknowledged this tab as the streamer
 const peers = new Map(); // viewerId -> RTCPeerConnection
 
+// Two presets. Both cap the capture size: encoding a full 4K screen is the main cause of lag.
+const QUALITY = {
+  smooth: { hint: "motion", degradation: "maintain-framerate", width: 1920, height: 1080, fps: 30, bitrate: 4_000_000 },
+  sharp: { hint: "detail", degradation: "maintain-resolution", width: 2560, height: 1440, fps: 30, bitrate: 6_000_000 },
+};
+let quality = localStorage.getItem("streamQuality") === "sharp" ? "sharp" : "smooth";
+const preset = () => QUALITY[quality];
+const incognito = () => !!state?.meta.incognito;
+let incognitoLocal = null; // set on click so frames stop before the server answers
+
+$("qualitySeg").addEventListener("click", async (e) => {
+  const v = e.target.dataset.v;
+  if (!v || v === quality) return;
+  quality = v;
+  localStorage.setItem("streamQuality", v);
+  renderStreamControls();
+  if (!sharing) return;
+  const track = sharing.getVideoTracks()[0];
+  const p = preset();
+  if ("contentHint" in track) track.contentHint = p.hint;
+  await track.applyConstraints(captureConstraints(p)).catch(() => {});
+  for (const pc of peers.values()) for (const s of pc.getSenders()) tuneSender(s);
+});
+
+$("incognitoBtn").addEventListener("click", () => {
+  const on = !(incognitoLocal ?? incognito());
+  incognitoLocal = on;
+  applyIncognito(); // stop or resume frames right away, on this device
+  op({ op: "setIncognito", on });
+  renderStreamControls();
+});
+
+function captureConstraints(p) {
+  return { width: { max: p.width }, height: { max: p.height }, frameRate: { ideal: p.fps, max: p.fps } };
+}
+
+function renderStreamControls() {
+  const hidden = incognitoLocal ?? incognito();
+  for (const b of $("qualitySeg").children) b.classList.toggle("on", b.dataset.v === quality);
+  const btn = $("incognitoBtn");
+  btn.setAttribute("aria-pressed", String(hidden));
+  btn.textContent = hidden ? "👀 Show my screen again" : "🙈 Go incognito";
+  $("incognitoVeil").classList.toggle("hidden", !hidden);
+}
+
+// While incognito, every client connection sends nothing (no frames leave this computer),
+// but stays open so the picture comes back instantly.
+function applyIncognito() {
+  if (!sharing) return;
+  const track = (incognitoLocal ?? incognito()) ? null : sharing.getVideoTracks()[0];
+  for (const pc of peers.values()) for (const s of pc.getSenders()) if (s.track !== track) s.replaceTrack(track).catch(() => {});
+}
+
 $("shareBtn").addEventListener("click", async () => {
   const cardId = $("streamCard").value;
   if (!cardId) return toast("Create a project first");
+  const p = preset();
   try {
-    sharing = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 } }, audio: false });
+    sharing = await navigator.mediaDevices.getDisplayMedia({ video: captureConstraints(p), audio: false });
   } catch {
     return; // user cancelled the picker
   }
   const track = sharing.getVideoTracks()[0];
-  if ("contentHint" in track) track.contentHint = "detail";
+  if ("contentHint" in track) track.contentHint = p.hint;
   track.addEventListener("ended", stopSharing);
   $("preview").srcObject = sharing;
-  $("preview").classList.remove("hidden");
+  $("previewWrap").classList.remove("hidden");
   $("shareBtn").classList.add("hidden");
   $("stopBtn").classList.remove("hidden");
   $("streamCard").disabled = true;
@@ -389,7 +447,7 @@ function stopSharing(tellServer = true) {
   for (const pc of peers.values()) pc.close();
   peers.clear();
   $("preview").srcObject = null;
-  $("preview").classList.add("hidden");
+  $("previewWrap").classList.add("hidden");
   $("shareBtn").classList.remove("hidden");
   $("stopBtn").classList.add("hidden");
   $("streamCard").disabled = false;
@@ -400,6 +458,8 @@ function stopSharing(tellServer = true) {
 // Keep one peer connection per client watching the streamed project.
 function syncPeers() {
   const m = state.meta;
+  if (incognitoLocal !== null && incognitoLocal === !!m.incognito) incognitoLocal = null; // server caught up
+  renderStreamControls();
   const iAmStreaming = sharing && m.live && m.streamerId === state.you;
   if (iAmStreaming) streamConfirmed = true;
   else if (sharing && streamConfirmed) {
@@ -410,38 +470,73 @@ function syncPeers() {
   const wanted = new Set(iAmStreaming ? state.viewers.filter((v) => v.cardId === m.streamCardId).map((v) => v.id) : []);
   for (const [id, pc] of peers) if (!wanted.has(id)) { pc.close(); peers.delete(id); }
   for (const id of wanted) if (!peers.has(id)) startPeer(id);
+  applyIncognito(); // also follows a change made from another tab
+}
+
+async function tuneSender(sender) {
+  try {
+    const p = preset();
+    const params = sender.getParameters();
+    params.degradationPreference = p.degradation;
+    params.encodings = params.encodings?.length ? params.encodings : [{}];
+    params.encodings[0].maxBitrate = p.bitrate;
+    params.encodings[0].maxFramerate = p.fps;
+    params.encodings[0].networkPriority = params.encodings[0].priority = "high";
+    await sender.setParameters(params);
+  } catch {}
+}
+
+// Ask for a fast start (Chrome/Edge): without this the browser begins around 300 kbps and the
+// first seconds look blurry while it ramps up.
+function fastStart(sdp) {
+  return sdp.replace(/a=fmtp:(\d+) (.*)/g, (line, pt, rest) =>
+    /x-google-/.test(rest) || !new RegExp(`a=rtpmap:${pt} (VP8|VP9|H264|AV1)/`).test(sdp)
+      ? line
+      : `a=fmtp:${pt} ${rest};x-google-start-bitrate=1500;x-google-min-bitrate=300`
+  );
 }
 
 async function startPeer(viewerId) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: "max-bundle" });
+  pc.pid = Math.random().toString(36).slice(2); // lets the viewer tell a restart from a new connection
   peers.set(viewerId, pc);
   const track = sharing.getVideoTracks()[0];
   const sender = pc.addTrack(track, sharing);
+  if (incognitoLocal ?? incognito()) await sender.replaceTrack(null);
   pc.onicecandidate = (e) => e.candidate && sock.send({ t: "signal", to: viewerId, data: { candidate: e.candidate } });
+  let restartTimer = null;
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "failed" && peers.get(viewerId) === pc) {
+    if (peers.get(viewerId) !== pc) return;
+    if (pc.connectionState === "disconnected") {
+      // Often a short network blip: try an ICE restart before tearing down.
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => pc.connectionState === "disconnected" && negotiate(pc, viewerId, true), 2000);
+    } else if (pc.connectionState === "failed") {
       pc.close();
       peers.delete(viewerId);
-      setTimeout(() => state && syncPeers(), 1000); // retry
+      setTimeout(() => state && syncPeers(), 1000); // start over
     }
   };
+  await tuneSender(sender);
+  await negotiate(pc, viewerId, false);
+}
+
+async function negotiate(pc, viewerId, iceRestart) {
   try {
-    const params = sender.getParameters();
-    params.degradationPreference = "maintain-resolution";
-    params.encodings = params.encodings?.length ? params.encodings : [{}];
-    params.encodings[0].maxBitrate = 4_000_000;
-    await sender.setParameters(params);
-  } catch {}
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  sock.send({ t: "signal", to: viewerId, data: { sdp: pc.localDescription } });
+    const offer = await pc.createOffer({ iceRestart });
+    await pc.setLocalDescription(offer);
+    sock.send({ t: "signal", to: viewerId, data: { sdp: pc.localDescription, pid: pc.pid } });
+  } catch (err) {
+    console.warn("offer error", err);
+  }
 }
 
 async function onSignal(from, data) {
   const pc = peers.get(from);
   if (!pc || !data) return;
   try {
-    if (data.sdp) await pc.setRemoteDescription(data.sdp);
+    // The sender reads its bitrate hints from the answer, so add them there.
+    if (data.sdp?.type === "answer") await pc.setRemoteDescription({ type: "answer", sdp: fastStart(data.sdp.sdp) });
     else if (data.candidate) await pc.addIceCandidate(data.candidate);
   } catch (err) {
     console.warn("signal error", err);

@@ -54,12 +54,20 @@
         <label class="field">Who can watch
           <select id="streamCard"></select>
         </label>
+        <div class="seg small-seg" id="qualitySeg" title="Smooth keeps the brush moving fluidly. Sharp keeps fine lines crisp but may stutter on slow connections.">
+          <button data-v="smooth" class="on">Smooth</button>
+          <button data-v="sharp">Sharp</button>
+        </div>
         <div class="row">
           <button class="btn primary" id="shareBtn">Share a window</button>
           <button class="btn hidden" id="stopBtn">Stop sharing</button>
-          <span class="muted small" id="streamInfo">Only the client of the chosen project can watch.</span>
+          <button class="btn incognito" id="incognitoBtn" aria-pressed="false" title="Hide your screen from clients. Nothing is sent to them until you turn it off.">🙈 Go incognito</button>
         </div>
-        <video class="preview hidden" id="preview" muted playsinline autoplay></video>
+        <span class="muted small" id="streamInfo">Only the client of the chosen project can watch.</span>
+        <div class="preview-wrap hidden" id="previewWrap">
+          <video class="preview" id="preview" muted playsinline autoplay></video>
+          <div class="incognito-veil hidden" id="incognitoVeil">🙈 Incognito · clients can't see your screen</div>
+        </div>
       </div>
     </section>
 

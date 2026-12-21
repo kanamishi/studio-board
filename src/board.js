@@ -38,6 +38,7 @@ export function newStudio({ owner = null, artistName = "", name = "" } = {}, now
       activeCardId: null,
       discreet: false,
       live: false,
+      incognito: false,
       streamCardId: null,
       updatedAt: now,
     },
@@ -95,6 +96,11 @@ export function applyOp(state, op, now = Date.now()) {
         meta.live = false;
         meta.streamCardId = null;
       }
+      break;
+    }
+    case "setIncognito": {
+      // Hides the live screen from every client. Kept on until the artist turns it off.
+      meta.incognito = !!op.on;
       break;
     }
     case "createCard": {
@@ -234,6 +240,8 @@ export function clientView(state, cardId) {
     // Clients see the artist's name, not the board's (boards are the artist's own filing).
     studio: { name: m.artistName || m.name, status: m.status, activity, updatedAt: m.updatedAt },
     live: m.live && m.streamCardId === cardId,
+    // While incognito the artist sends no video at all; this only tells the page what to show.
+    paused: !!(m.live && m.streamCardId === cardId && m.incognito),
     card: { ...pub, progress: progress(card), unread: unreadFor(card, "client"), seenByArtist: read?.artist ?? 0 },
   };
 }

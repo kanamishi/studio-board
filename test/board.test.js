@@ -113,3 +113,19 @@ test("chat messages get ids and unread counts follow who has read what", () => {
   assert.ok(!JSON.stringify(cv).includes(b.clientKey));
   assert.throws(() => addNote(a, "client", "   "), BoardError);
 });
+
+test("incognito pauses the live screen for the streamed client only, and stays on", () => {
+  const s = studioWith(2);
+  const [a, b] = s.cards;
+  applyOp(s, { op: "setStream", live: true, cardId: a.id });
+  assert.equal(clientView(s, a.id).paused, false);
+  applyOp(s, { op: "setIncognito", on: true });
+  assert.equal(clientView(s, a.id).live, true);
+  assert.equal(clientView(s, a.id).paused, true);
+  assert.equal(clientView(s, b.id).paused, false);
+  applyOp(s, { op: "setStream", live: false });
+  assert.equal(s.meta.incognito, true, "incognito survives the stream ending");
+  assert.equal(clientView(s, a.id).paused, false);
+  applyOp(s, { op: "setIncognito", on: false });
+  assert.equal(s.meta.incognito, false);
+});
