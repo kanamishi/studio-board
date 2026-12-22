@@ -18,6 +18,7 @@ import {
   MAX_SESSIONS,
   SESSION_DAYS,
   checkPassword,
+  checkResetGrant,
   checkUsername,
   cleanBoardName,
   cleanDisplayName,
@@ -209,6 +210,23 @@ async function api(request, env, url) {
     return loggedIn(r, username, secure);
   }
 
+  // Reset links (see newResetGrant). "check" only says whether the link still works.
+  if ((path === "/api/reset" || path === "/api/reset/check") && method === "POST") {
+    if (await tooFast(env.LOGIN_LIMIT, clientIp(request))) {
+      return json({ error: "Too many tries. Wait a minute and try again." }, 429);
+    }
+    const body = await readJson(request);
+    const grant = await checkResetGrant(env.RESET_GRANT, body.username, body.token);
+    const check = path === "/api/reset/check";
+    const r = await callDO(accountStub(env, grant.username), check ? "/resetCheck" : "/reset", {
+      grant: grant.hash,
+      next: body.next,
+      device: parseDeviceCookie(request.headers.get("Cookie")),
+    });
+    if (check || !r.ok) return json(r.data, r.status);
+    return loggedIn(r, grant.username, secure);
+  }
+
   if (path === "/api/logout" && method === "POST") {
     if (session) await callDO(accountStub(env, session.username), "/logout", { token: session.token });
     return json({ ok: true }, 200, { "set-cookie": clearSessionCookie(secure) });
@@ -344,6 +362,24 @@ export class Account extends DurableObject {
       if (acc.lockouts?.[who]) delete acc.lockouts[who];
       delete acc.failures; // from the old account-wide lockout
       delete acc.lockedUntil;
+      const device = await this.rememberDevice(body.device);
+      const token = await this.startSession();
+      return json({ token, device, account: publicAccount(acc) });
+    }
+
+    // The worker has already matched the link's token to the grant.
+    if (action === "/resetCheck" || action === "/reset") {
+      if (!acc) throw new AccountError("There is no account with that username", 404);
+      if (acc.usedReset === body.grant) throw new AccountError("This reset link was already used. Ask for a new one.", 403);
+      if (action === "/resetCheck") return json({ ok: true });
+      checkPassword(body.next);
+      acc.usedReset = body.grant; // before any await, so a link can't be used twice at once
+      acc.password = await hashPassword(body.next);
+      // Log out everywhere and forget old devices and wrong tries. Boards are untouched.
+      acc.sessions = {};
+      acc.devices = {};
+      acc.lockouts = {};
+      acc.failTimes = [];
       const device = await this.rememberDevice(body.device);
       const token = await this.startSession();
       return json({ token, device, account: publicAccount(acc) });
