@@ -99,6 +99,35 @@ export function sessionCookie(username, token, secure) {
   return `sb_session=${username}.${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
 
+// A long-lived "known device" cookie, set on every successful login. When an account is
+// under attack, only devices that have logged in before can keep trying.
+const DEVICE_COOKIE_DAYS = 365;
+export const MAX_DEVICES = 20;
+
+export function parseDeviceCookie(header) {
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k !== "sb_device") continue;
+    const v = rest.join("=");
+    return /^[A-Za-z0-9_-]{20,64}$/.test(v) ? v : null;
+  }
+  return null;
+}
+
+export function deviceCookie(token, secure) {
+  return `sb_device=${token}; Path=/api/; HttpOnly; SameSite=Strict; Max-Age=${DEVICE_COOKIE_DAYS * 86400}${secure ? "; Secure" : ""}`;
+}
+
+// Wrong passwords for one account from anywhere, in the last hour. Past ACCOUNT_GUARD,
+// new devices are paused for that account (devices that logged in before still work).
+export const ACCOUNT_GUARD = 20;
+const GUARD_WINDOW_MS = 3600_000;
+
+export function recentFailures(times, now = Date.now()) {
+  return (Array.isArray(times) ? times : []).filter((t) => now - t < GUARD_WINDOW_MS).slice(-200);
+}
+
 export function clearSessionCookie(secure) {
   return `sb_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }

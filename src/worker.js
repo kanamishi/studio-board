@@ -21,7 +21,12 @@ import {
   checkUsername,
   cleanBoardName,
   cleanDisplayName,
+  ACCOUNT_GUARD,
+  MAX_DEVICES,
   clearSessionCookie,
+  deviceCookie,
+  parseDeviceCookie,
+  recentFailures,
   addFailure,
   hashPassword,
   lockedFor,
@@ -40,6 +45,13 @@ const ARTIST_HEADER = "x-sb-artist";
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } });
+
+// A logged-in answer: the session cookie plus the "known device" cookie.
+function loggedIn(r, username, secure) {
+  const res = json(r.data.account, 200, { "set-cookie": sessionCookie(username, r.data.token, secure) });
+  if (r.data.device) res.headers.append("set-cookie", deviceCookie(r.data.device, secure));
+  return res;
+}
 
 const studioStub = (env, id) => env.STUDIO.get(env.STUDIO.idFromName(id));
 const accountStub = (env, username) => env.ACCOUNT.get(env.ACCOUNT.idFromName(`user:${username}`));
@@ -171,9 +183,10 @@ async function api(request, env, url) {
       username,
       password: body.password,
       displayName: cleanDisplayName(body.displayName, username),
+      device: parseDeviceCookie(request.headers.get("Cookie")),
     });
     if (!r.ok) return json(r.data, r.status);
-    return json(r.data.account, 200, { "set-cookie": sessionCookie(username, r.data.token, secure) });
+    return loggedIn(r, username, secure);
   }
 
   if (path === "/api/login" && method === "POST") {
@@ -187,9 +200,13 @@ async function api(request, env, url) {
     } catch {
       return json({ error: "Wrong username or password" }, 401);
     }
-    const r = await callDO(accountStub(env, username), "/login", { password: body.password, who: await sha256(clientIp(request)) });
+    const r = await callDO(accountStub(env, username), "/login", {
+      password: body.password,
+      who: await sha256(clientIp(request)),
+      device: parseDeviceCookie(request.headers.get("Cookie")),
+    });
     if (!r.ok) return json(r.data, r.status);
-    return json(r.data.account, 200, { "set-cookie": sessionCookie(username, r.data.token, secure) });
+    return loggedIn(r, username, secure);
   }
 
   if (path === "/api/logout" && method === "POST") {
@@ -257,6 +274,18 @@ export class Account extends DurableObject {
     return token;
   }
 
+  // Remembers this browser as one the artist has logged in from. Returns its token.
+  async rememberDevice(token) {
+    const t = typeof token === "string" && /^[A-Za-z0-9_-]{20,64}$/.test(token) ? token : newSessionToken();
+    const devices = { ...(this.acc.devices || {}), [await sha256(t)]: Date.now() };
+    this.acc.devices = Object.fromEntries(Object.entries(devices).sort((a, b) => b[1] - a[1]).slice(0, MAX_DEVICES));
+    return t;
+  }
+
+  async knownDevice(token) {
+    return typeof token === "string" && !!this.acc.devices?.[await sha256(token)];
+  }
+
   async checkSession(token) {
     if (!this.acc || typeof token !== "string") throw new AccountError("Please log in", 401);
     const key = await sha256(token);
@@ -277,10 +306,13 @@ export class Account extends DurableObject {
         boards: [],
         sessions: {},
         lockouts: {},
+        devices: {},
+        failTimes: [],
         createdAt: Date.now(),
       };
+      const device = await this.rememberDevice(body.device);
       const token = await this.startSession();
-      return json({ token, account: publicAccount(this.acc) });
+      return json({ token, device, account: publicAccount(this.acc) });
     }
 
     if (action === "/login") {
@@ -295,16 +327,26 @@ export class Account extends DurableObject {
       if (wait > 0) {
         throw new AccountError(`Too many tries. Wait ${Math.ceil(wait / 60_000)} min and try again.`, 429);
       }
+      // Lots of wrong passwords from many places: only known devices may keep trying.
+      const known = await this.knownDevice(body.device);
+      if (!known && recentFailures(acc.failTimes).length >= ACCOUNT_GUARD) {
+        throw new AccountError(
+          "This account is getting a lot of wrong passwords, so new devices are paused for up to an hour. Devices you've logged in on before still work.",
+          429
+        );
+      }
       if (!(await verifyPassword(body.password, acc.password))) {
         acc.lockouts = addFailure(acc.lockouts, who);
+        acc.failTimes = [...recentFailures(acc.failTimes), Date.now()];
         await this.save();
         throw wrong();
       }
       if (acc.lockouts?.[who]) delete acc.lockouts[who];
       delete acc.failures; // from the old account-wide lockout
       delete acc.lockedUntil;
+      const device = await this.rememberDevice(body.device);
       const token = await this.startSession();
-      return json({ token, account: publicAccount(acc) });
+      return json({ token, device, account: publicAccount(acc) });
     }
 
     if (action === "/logout") {
@@ -392,6 +434,31 @@ export class Account extends DurableObject {
 }
 
 const AUTH_TIMEOUT_MS = 10_000;
+
+// Relay (TURN) for the live screen, from Cloudflare Realtime. Set the TURN_KEY_ID and
+// TURN_KEY_API_TOKEN secrets to turn it on; without them streams connect directly.
+// Credentials last a day and are reused for 12 hours, shared by everyone on the board.
+const TURN_TTL_S = 86400;
+const TURN_REUSE_MS = 12 * 3600_000;
+async function fetchIceServers(env) {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return null;
+  try {
+    const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify({ ttl: TURN_TTL_S }),
+    });
+    if (!res.ok) return null;
+    const { iceServers } = await res.json();
+    if (!Array.isArray(iceServers)) return null;
+    // Browsers time out on port 53, which some networks block; leave those addresses out.
+    return iceServers
+      .map((s) => ({ ...s, urls: [].concat(s.urls).filter((u) => !/:53(\?|$)/.test(u)) }))
+      .filter((s) => s.urls.length);
+  } catch {
+    return null;
+  }
+}
 // Chat flood guard: at most CHAT_BURST messages per CHAT_WINDOW_MS for the artist
 // and for each project's clients. Counted per project, not per connection, so
 // reconnecting doesn't reset it.
@@ -405,6 +472,7 @@ export class Studio extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.state = null;
+    this.ice = null; // { servers, at } relay credentials, in memory only
     this.chatTimes = new Map(); // "artist" or "client:<cardId>" -> recent send times (in memory only)
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get("state")) ?? null;
@@ -532,7 +600,7 @@ export class Studio extends DurableObject {
     }
   }
 
-  handleAuth(ws, msg) {
+  async handleAuth(ws, msg) {
     if (msg.t !== "auth") return safeClose(ws, 4001, "Not authenticated");
     const meta = this.state.meta;
     const pre = ws.deserializeAttachment() || {};
@@ -548,7 +616,18 @@ export class Studio extends DurableObject {
     } else {
       return safeClose(ws, 4003, "Invalid link");
     }
+    // Relay settings first, so this page never starts a stream without them.
+    await this.sendIce(ws);
     this.broadcast(); // everyone (artist gets the new viewer list)
+  }
+
+  // Only logged-in artists and clients with a valid link ever get relay credentials.
+  async sendIce(ws) {
+    if (!this.ice || Date.now() - this.ice.at > TURN_REUSE_MS) {
+      const servers = await fetchIceServers(this.env);
+      this.ice = servers ? { servers, at: Date.now() } : null;
+    }
+    if (this.ice) send(ws, { t: "ice", iceServers: this.ice.servers });
   }
 
   async handleArtist(ws, a, msg) {

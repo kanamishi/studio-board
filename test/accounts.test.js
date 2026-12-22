@@ -80,3 +80,12 @@ test("lockouts are per visitor, so strangers can't lock out the artist", () => {
   l = addFailure(l, "other", 1000 + 25 * 3600_000);
   assert.equal(l.stranger, undefined);
 });
+
+test("known-device cookie parses and is scoped to the API", async () => {
+  const { parseDeviceCookie, deviceCookie, recentFailures } = await import("../src/accounts.js");
+  const t = "a".repeat(32);
+  assert.equal(parseDeviceCookie(`x=1; sb_device=${t}; sb_session=u.v`), t);
+  assert.equal(parseDeviceCookie("sb_device=<script>"), null);
+  assert.match(deviceCookie(t, true), /Path=\/api\/; HttpOnly; SameSite=Strict; .*Secure/);
+  assert.deepEqual(recentFailures([0, 1000, 3_700_000], 3_700_500), [3_700_000]);
+});

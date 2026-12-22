@@ -1,4 +1,4 @@
-import { connect, hashParams, el, toast, copy, ago, fmtDate, ICE_SERVERS } from "/common.js";
+import { connect, hashParams, el, toast, copy, ago, fmtDate, rtcConfig } from "/common.js";
 import { createChat } from "/chat.js";
 
 // ---------- account and board ----------
@@ -182,6 +182,9 @@ function columnHead(col, i, count) {
     el("label", { class: "col-menu-check", title: "Projects here show as 100% done" },
       el("input", { type: "checkbox", checked: col.done, onchange: (e) => op({ op: "updateColumn", colId: col.id, done: e.target.checked }) }),
       "Counts as finished"),
+    el("label", { class: "col-menu-check", title: "Clients see this list's name and how many projects are in it" },
+      el("input", { type: "checkbox", checked: col.shown, onchange: (e) => op({ op: "updateColumn", colId: col.id, shown: e.target.checked }) }),
+      "Clients can see this list"),
     el("button", { class: "danger-text", disabled: cols.length <= 1, onclick: () => {
       openMenu = null;
       const n = state.cards.filter((c) => c.column === col.id).length;
@@ -190,7 +193,8 @@ function columnHead(col, i, count) {
       op({ op: "deleteColumn", colId: col.id, moveTo: to.id });
     } }, "Remove list"));
   const head = el("div", { class: "col-head", draggable: renaming === col.id ? null : "true" },
-    name,
+    el("span", { class: "col-title" }, name,
+      !col.shown && el("span", { class: "col-private", title: `Clients don't see this list. A client whose project is here sees "In the works".` }, "Private")),
     el("span", { class: "col-tools" },
       el("span", { class: "count" }, count),
       el("button", { class: "col-more", title: "List options", "aria-haspopup": "menu", onclick: (e) => {
@@ -621,7 +625,7 @@ function fastStart(sdp) {
 }
 
 async function startPeer(viewerId) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: "max-bundle" });
+  const pc = new RTCPeerConnection(rtcConfig());
   pc.pid = Math.random().toString(36).slice(2); // lets the viewer tell a restart from a new connection
   peers.set(viewerId, pc);
   const track = sharing.getVideoTracks()[0];

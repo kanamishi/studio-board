@@ -4,6 +4,13 @@ export const ICE_SERVERS = [
   { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] },
 ];
 
+// How the live screen connects. Starts as direct (STUN only). When the server has a relay
+// (TURN) set up, it sends one after login, and every stream then goes through the relay
+// only, so the artist and the client never learn each other's IP address.
+let rtc = { iceServers: ICE_SERVERS, iceTransportPolicy: "all" };
+export const rtcConfig = () => ({ ...rtc, bundlePolicy: "max-bundle" });
+export const relayOnly = () => rtc.iceTransportPolicy === "relay";
+
 export function hashParams() {
   return Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
 }
@@ -30,6 +37,10 @@ export function connect(studioId, auth, { onMessage, onStatus }) {
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.t === "pong") return;
+      if (msg.t === "ice") {
+        if (Array.isArray(msg.iceServers) && msg.iceServers.length) rtc = { iceServers: msg.iceServers, iceTransportPolicy: "relay" };
+        return;
+      }
       onMessage(msg);
     };
     ws.onclose = (e) => {

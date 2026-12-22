@@ -1,4 +1,4 @@
-import { connect, hashParams, el, fmtDate, ago, ICE_SERVERS } from "/common.js";
+import { connect, hashParams, el, fmtDate, ago, rtcConfig } from "/common.js";
 import { createChat } from "/chat.js";
 
 const { s: studioId, c: cardId, k: key } = hashParams();
@@ -75,30 +75,32 @@ function render({ studio, card, queue, live: isLive, paused: isPaused }) {
   updatePlayer();
 }
 
-// Where this project sits on the artist's board. Other clients' projects are blank slots:
-// the server never sends their names or details.
-const MAX_SLOTS = 10;
+// Where this project sits on the artist's board: one row per list the artist shows
+// clients, with a dot per project. Other clients' projects are plain dots: the server
+// never sends their names or details.
+const MAX_DOTS = 24;
 function renderQueue(queue) {
   const mine = queue.find((q) => q.yours);
   let summary = "";
   if (mine && mine.done) summary = `Your project is in "${mine.name}"`;
-  else if (mine && mine.yours === 1) summary = `You're first in "${mine.name}"`;
+  else if (mine && mine.yours === 1) summary = `You're next in "${mine.name}"`;
   else if (mine) summary = `You're #${mine.yours} in "${mine.name}" · ${mine.yours - 1} ${mine.yours === 2 ? "project" : "projects"} ahead of you`;
   $("qSummary").textContent = summary;
   $("queue").replaceChildren(
     ...queue.map((q) => {
-      const slots = [];
-      const shown = Math.min(q.count, MAX_SLOTS);
+      const shown = Math.min(q.count, MAX_DOTS);
+      // keep "you" visible even when the list is longer than the dots we draw
+      const youAt = q.yours ? Math.min(q.yours, shown) : 0;
+      const dots = [];
       for (let i = 1; i <= shown; i++) {
-        // keep "you" visible even when the list is longer than the slots we draw
-        const isYou = q.yours && (q.yours <= MAX_SLOTS ? i === q.yours : i === shown);
-        slots.push(el("div", { class: "q-slot" + (isYou ? " you" : ""), title: isYou ? "Your project" : "Another client's project" },
-          isYou ? `You · #${q.yours}` : ""));
+        const isYou = i === youAt;
+        dots.push(el("span", { class: "q-dot" + (isYou ? " you" : ""), title: isYou ? `Your project · #${q.yours}` : "Another client's project" }, isYou ? `You · #${q.yours}` : ""));
       }
-      if (q.count > shown) slots.splice(shown - (q.yours > MAX_SLOTS ? 1 : 0), 0, el("div", { class: "q-more" }, `+${q.count - shown} more`));
-      return el("div", { class: "q-col" + (q.yours ? " mine" : "") },
-        el("div", { class: "q-head" }, el("span", {}, q.name), el("span", { class: "count" }, q.count)),
-        el("div", { class: "q-slots" }, slots.length ? slots : el("div", { class: "q-empty" }, "Empty")));
+      if (q.count > shown) dots.push(el("span", { class: "q-more" }, `+${q.count - shown}`));
+      return el("div", { class: "q-row" + (q.yours ? " mine" : "") + (q.done ? " done" : "") },
+        el("div", { class: "q-head" }, el("span", { class: "q-name" }, q.name),
+          el("span", { class: "count" }, q.count === 1 ? "1 project" : `${q.count} projects`)),
+        el("div", { class: "q-dots" }, dots.length ? dots : el("span", { class: "q-empty" }, "Empty")));
     })
   );
 }
@@ -140,7 +142,7 @@ async function onSignal(data) {
 function newPeer(id) {
   hangUp();
   pid = id;
-  const me = (pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: "max-bundle" }));
+  const me = (pc = new RTCPeerConnection(rtcConfig()));
   me.onicecandidate = (e) => e.candidate && sock.send({ t: "signal", data: { candidate: e.candidate } });
   me.ontrack = (e) => { lowLatency(); showVideo(e.streams[0] || new MediaStream([e.track])); };
   me.onconnectionstatechange = () => {
