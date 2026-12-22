@@ -27,15 +27,19 @@
 
 /* Client page: description and queue */
 .desc { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.queue { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(140px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 4px; }
-.q-col { border: 1px solid var(--soft-line); border-radius: var(--radius); padding: 8px; background: var(--panel-2); }
-.q-col.mine { border-color: var(--accent); }
-.q-head { display: flex; justify-content: space-between; gap: 6px; font-family: var(--display); font-weight: 600; font-size: 14px; margin-bottom: 8px; }
-.q-head .count { color: var(--muted); font-family: "Nunito", sans-serif; font-weight: 800; font-size: 12px; }
-.q-slots { display: grid; gap: 6px; }
-.q-slot { height: 18px; border-radius: 999px; background: var(--panel); border: 1px solid var(--soft-line); }
-.q-slot.you {
-  height: auto; padding: 2px 10px; font-size: 12px; font-weight: 800; border: 1px solid var(--accent);
+.queue { display: grid; gap: 8px; }
+.q-row { border: 1px solid var(--soft-line); border-radius: var(--radius); padding: 10px 12px; background: var(--panel-2); display: grid; gap: 8px; }
+.q-row.mine { border-color: var(--accent); }
+.q-row.done { opacity: .75; }
+.q-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-family: var(--display); font-weight: 600; font-size: 15px; }
+.q-name { overflow-wrap: anywhere; }
+.q-head .count { flex: none; color: var(--muted); font-family: "Nunito", sans-serif; font-weight: 700; font-size: 12px; }
+.q-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.q-dot { width: 14px; height: 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); }
+.q-dot.you {
+  width: auto; height: auto; padding: 2px 10px; font-size: 12px; font-weight: 800; border: 1px solid var(--accent);
   background: var(--accent-2); color: var(--accent-ink);
 }
-.q-more, .q-empty { font-size: 12px; color: var(--muted); text-align: center; }
+.q-more, .q-empty { font-size: 12px; color: var(--muted); }
+.col-title { display: grid; justify-items: start; gap: 3px; min-width: 0; }
+.col-private { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--soft-line); border-radius: 999px; padding: 0 7px; }

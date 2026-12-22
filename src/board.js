@@ -2,12 +2,17 @@
 
 // Starting lists for a new board. The artist can rename, add, remove and reorder them.
 // Cards in a list marked `done` count as finished (100%).
+// `shown` = clients may see the list's name and how many projects it holds. Lists the
+// artist adds are private until they choose to show them.
 export const DEFAULT_COLUMNS = [
-  { id: "queue", name: "Queue", done: false },
-  { id: "progress", name: "In progress", done: false },
-  { id: "review", name: "Review", done: false },
-  { id: "done", name: "Completed", done: true },
+  { id: "queue", name: "Queue", done: false, shown: true },
+  { id: "progress", name: "In progress", done: false, shown: true },
+  { id: "review", name: "Review", done: false, shown: true },
+  { id: "done", name: "Completed", done: true, shown: true },
 ];
+const DEFAULT_IDS = new Set(DEFAULT_COLUMNS.map((c) => c.id));
+// What a client sees instead of a private list's name, when their own project is in it.
+export const PRIVATE_LIST_NAME = "In the works";
 // "custom" shows clients whatever the artist typed in meta.customStatus.
 export const STATUSES = ["offline", "working", "break", "custom"];
 const MAX_CUSTOM_STATUS = 60;
@@ -76,6 +81,14 @@ export function normalize(state) {
   if (!Array.isArray(state.meta.columns) || !state.meta.columns.length) {
     state.meta.columns = DEFAULT_COLUMNS.map((c) => ({ ...c }));
     changed = true;
+  }
+  for (const col of state.meta.columns) {
+    // Lists from before this setting: the four starting lists stay visible, the
+    // artist's own lists become private (their names may be notes to self).
+    if (typeof col.shown !== "boolean") {
+      col.shown = DEFAULT_IDS.has(col.id);
+      changed = true;
+    }
   }
   const ids = new Set(state.meta.columns.map((c) => c.id));
   for (const card of state.cards) {
@@ -205,7 +218,7 @@ export function applyOp(state, op, now = Date.now()) {
       if (meta.columns.length >= MAX_COLUMNS) throw new BoardError(`A board can have up to ${MAX_COLUMNS} lists`);
       const name = columnName(op.name);
       if (!name) throw new BoardError("The list needs a name");
-      meta.columns.push({ id: randomId(5), name, done: !!op.done });
+      meta.columns.push({ id: randomId(5), name, done: !!op.done, shown: !!op.shown });
       break;
     }
     case "updateColumn": {
@@ -216,6 +229,7 @@ export function applyOp(state, op, now = Date.now()) {
         col.name = name;
       }
       if (op.done !== undefined) col.done = !!op.done;
+      if (op.shown !== undefined) col.shown = !!op.shown;
       break;
     }
     case "moveColumn": {
@@ -349,16 +363,23 @@ export function clientView(state, cardId) {
     // The whole board, with every other client's project reduced to a blank slot, so a
     // client can see where they stand in line without learning anything about anyone else.
     queue: queueFor(state, card),
-    card: { ...pub, columnName: findColumn(state, card.column).name, progress: progress(card, state), unread: unreadFor(card, "client"), seenByArtist: read?.artist ?? 0 },
+    card: { ...pub, columnName: clientListName(findColumn(state, card.column)), progress: progress(card, state), unread: unreadFor(card, "client"), seenByArtist: read?.artist ?? 0 },
   };
 }
 
-// Lists in order, each with how many projects it holds and, in the client's own list,
-// their place in it (1 = next up). No titles, tags, dates or ids of other projects.
+const clientListName = (col) => (col.shown ? col.name : PRIVATE_LIST_NAME);
+
+// The lists the artist shows clients, in order, each with how many projects it holds and,
+// in the client's own list, their place in it (1 = next up). Private lists are left out,
+// except the client's own, which appears under a neutral name. Never any titles, tags,
+// dates or ids of other projects.
 export function queueFor(state, card) {
-  return state.meta.columns.map((col) => {
+  const out = [];
+  for (const col of state.meta.columns) {
     const inCol = state.cards.filter((c) => c.column === col.id);
     const i = inCol.indexOf(card);
-    return { name: col.name, done: !!col.done, count: inCol.length, ...(i >= 0 ? { yours: i + 1 } : {}) };
-  });
+    if (!col.shown && i < 0) continue;
+    out.push({ name: clientListName(col), done: !!col.done, count: inCol.length, ...(i >= 0 ? { yours: i + 1 } : {}) });
+  }
+  return out;
 }

@@ -234,3 +234,31 @@ test("custom status shows the artist's own text, tidied and bounded", () => {
   applyOp(s, { op: "setStudio", status: "break" });
   assert.throws(() => applyOp(s, { op: "setStudio", status: "custom" }), BoardError);
 });
+
+test("clients only see the lists the artist shows them", () => {
+  const s = newStudio();
+  applyOp(s, { op: "addColumn", name: "Waiting on payment" });
+  const priv = s.meta.columns[4];
+  assert.equal(priv.shown, false, "new lists start private");
+  applyOp(s, { op: "createCard", title: "Alice" });
+  applyOp(s, { op: "createCard", title: "Bob" });
+  const [alice, bob] = s.cards;
+  applyOp(s, { op: "moveCard", id: alice.id, column: priv.id });
+  const forBob = clientView(s, bob.id);
+  assert.ok(!JSON.stringify(forBob).includes("Waiting on payment"));
+  assert.deepEqual(forBob.queue.map((q) => q.name), ["Queue", "In progress", "Review", "Completed"]);
+  const forAlice = clientView(s, alice.id);
+  assert.ok(!JSON.stringify(forAlice).includes("Waiting on payment"));
+  assert.equal(forAlice.card.columnName, "In the works");
+  assert.deepEqual(forAlice.queue.at(-1), { name: "In the works", done: false, count: 1, yours: 1 });
+  applyOp(s, { op: "updateColumn", colId: priv.id, shown: true });
+  assert.equal(clientView(s, bob.id).queue.at(-1).name, "Waiting on payment");
+});
+
+test("lists from before the setting: starting lists shown, the artist's own private", () => {
+  const s = newStudio();
+  s.meta.columns.push({ id: "mine1", name: "Notes to self", done: false });
+  for (const c of s.meta.columns) delete c.shown;
+  normalize(s);
+  assert.deepEqual(s.meta.columns.map((c) => c.shown), [true, true, true, true, false]);
+});

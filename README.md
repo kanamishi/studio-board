@@ -37,9 +37,24 @@ Had a studio from before accounts? Log in and open its old artist link (or paste
 
 - Passwords are hashed (PBKDF2); session cookies are HttpOnly, Secure, SameSite=Lax and stored hashed.
 - Wrong passwords lock out the visitor's address (not the account), so strangers can't lock an artist out.
+- Each browser that logs in gets a long-lived "known device" cookie. If an account gets 20+ wrong passwords in an hour (from anywhere), only known devices can keep trying for that hour.
+- Lists can be private (new lists are). Clients only see the names and counts of lists the artist shows; a client whose project sits in a private list sees "In the works".
 - Logins (10 a minute) and sign-ups (5 a minute) are rate-limited per address with Cloudflare's rate limiting binding.
 - Chat is limited to 12 messages per 10 seconds per project side, even across reconnects, and boards stop accepting chat before they reach Cloudflare's storage limit.
 - Every page is sent with a strict Content-Security-Policy (only our own scripts), no framing, no referrer, and camera/mic/location turned off.
+
+## Hiding IP addresses during streams (optional relay)
+
+By default the live screen connects browser to browser, so the artist and the client can see each other's IP address. To route every stream through Cloudflare's relay (TURN) instead, so neither side sees the other's address:
+
+1. In the Cloudflare dashboard, open **Realtime → TURN Server** and create a TURN key. Copy its **Key ID** and **API token**.
+2. Save them as secrets on the `studio-board` Worker:
+   ```sh
+   npx wrangler secret put TURN_KEY_ID
+   npx wrangler secret put TURN_KEY_API_TOKEN
+   ```
+
+That's it, no redeploy needed. Pages then get relay details after login and only connect through the relay. The first 1,000 GB a month are free, then $0.05/GB. If the relay can't be reached, streams fall back to connecting directly.
 
 ## Tests
 
