@@ -11,6 +11,8 @@ import {
   addFailure,
   lockedFor,
   publicAccount,
+  newResetGrant,
+  checkResetGrant,
   AccountError,
 } from "../src/accounts.js";
 import { newStudio, clientView, artistView, applyOp } from "../src/board.js";
@@ -88,4 +90,20 @@ test("known-device cookie parses and is scoped to the API", async () => {
   assert.equal(parseDeviceCookie("sb_device=<script>"), null);
   assert.match(deviceCookie(t, true), /Path=\/api\/; HttpOnly; SameSite=Strict; .*Secure/);
   assert.deepEqual(recentFailures([0, 1000, 3_700_000], 3_700_500), [3_700_000]);
+});
+
+test("reset grants match only their own username and token, until they expire", async () => {
+  const now = 1_000_000;
+  const { token, grant } = await newResetGrant("Mia", now);
+  const secret = JSON.stringify(grant);
+  assert.ok(!secret.includes(token), "the token itself is never stored");
+  assert.equal((await checkResetGrant(secret, "mia", token, now)).username, "mia");
+  const refused = (...args) => assert.rejects(checkResetGrant(...args), AccountError);
+  await refused(secret, "noa", token, now);
+  await refused(secret, "mia", "x".repeat(32), now);
+  await refused(secret, "mia", undefined, now);
+  await refused(secret, "mia", token, grant.expires);
+  await refused(undefined, "mia", token, now);
+  await refused("not json", "mia", token, now);
+  await refused("{}", "mia", token, now);
 });

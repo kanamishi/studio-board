@@ -159,6 +159,31 @@ export function addFailure(lockouts, who, now = Date.now()) {
   return Object.fromEntries(keep);
 }
 
+// Forgotten passwords. The site's owner runs `npm run reset-link -- <username>`, which
+// saves one "grant" as the RESET_GRANT secret on the Worker (so only someone with access
+// to the Cloudflare account can make one) and prints a link holding the matching token.
+// The grant has the token's hash, never the token itself.
+export const RESET_HOURS = 24;
+
+export async function newResetGrant(username, now = Date.now()) {
+  const token = randomId(24);
+  const grant = { username: checkUsername(username), hash: await sha256(token), expires: now + RESET_HOURS * 3600_000 };
+  return { token, grant };
+}
+
+// Returns the grant if this username and token match it and it hasn't expired.
+export async function checkResetGrant(secret, username, token, now = Date.now()) {
+  const bad = () => new AccountError("This reset link has expired or isn't valid. Ask for a new one.", 403);
+  let grant;
+  try {
+    grant = JSON.parse(secret);
+  } catch {}
+  if (typeof grant?.hash !== "string" || typeof token !== "string" || !token) throw bad();
+  const matches = safeEqual(await sha256(token), grant.hash);
+  if (!matches || normalizeUsername(username) !== grant.username || !(grant.expires > now)) throw bad();
+  return grant;
+}
+
 // The account record as the artist's own browser sees it. No hashes, no keys.
 export function publicAccount(acc) {
   return {

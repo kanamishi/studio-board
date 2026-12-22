@@ -43,6 +43,16 @@ Had a studio from before accounts? Log in and open its old artist link (or paste
 - Chat is limited to 12 messages per 10 seconds per project side, even across reconnects, and boards stop accepting chat before they reach Cloudflare's storage limit.
 - Every page is sent with a strict Content-Security-Policy (only our own scripts), no framing, no referrer, and camera/mic/location turned off.
 
+## When an artist forgets their password
+
+Check that the request really comes from them, then run this where you deploy from (it needs the same Cloudflare login):
+
+```sh
+npm run reset-link -- <username>
+```
+
+It prints a link to send them privately. The link works once, for 24 hours, and lets them choose a new password. Their boards, chats and client links stay as they are, and every other device is logged out. Making a new link cancels the previous one. Saving the link's grant restarts the site for a moment, so open pages reconnect.
+
 ## Hiding IP addresses during streams (optional relay)
 
 By default the live screen connects browser to browser, so the artist and the client can see each other's IP address. To route every stream through Cloudflare's relay (TURN) instead, so neither side sees the other's address:
@@ -62,6 +72,7 @@ That's it, no redeploy needed. Pages then get relay details after login and only
 npm test           # board logic unit tests
 npm run dev &      # then, with the dev server running:
 npm run test:e2e   # accounts, links, privacy between clients, stream signaling, saving
+npm run test:reset # password reset links (starts its own dev server)
 ```
 
 ## How it works
@@ -85,7 +96,7 @@ npm run test:e2e   # accounts, links, privacy between clients, stream signaling,
 
 Artist page: `/studio#b=<board>`. The artist's websocket is accepted only when the worker has checked the session cookie and that the board belongs to that account. Client links: `/view#s=<board>&c=<project>&k=<client key>`. The keys sit after `#`, so they aren't sent in normal page requests or referrers.
 
-Security notes: passwords are hashed with PBKDF2-SHA256 (100,000 iterations, the Workers maximum) and a per-user salt; sessions are random tokens in an HttpOnly, SameSite=Lax cookie, stored hashed; requests that change things must come from the site's own origin; 5 wrong passwords lock the account for 1 minute, doubling up to an hour; changing the password logs out other devices. There is no email reset yet.
+Security notes: passwords are hashed with PBKDF2-SHA256 (100,000 iterations, the Workers maximum) and a per-user salt; sessions are random tokens in an HttpOnly, SameSite=Lax cookie, stored hashed; requests that change things must come from the site's own origin; 5 wrong passwords lock the account for 1 minute, doubling up to an hour; changing the password logs out other devices. There is no email reset; the site's owner can make a one-time reset link (the Worker's `RESET_GRANT` secret holds only a hash of its token).
 
 ## Known limits
 

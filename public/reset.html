@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Choose a new password</title>
+  <link rel="icon" href="/favicon.png" type="image/png" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="center">
+    <div class="hero auth">
+      <div class="logo" aria-hidden="true"></div>
+      <h1>Choose a new password</h1>
+      <p class="muted" id="intro">Checking your link…</p>
+      <form id="resetForm" class="stack hidden" autocomplete="on">
+        <label class="field">Username
+          <input name="username" readonly autocomplete="username" />
+        </label>
+        <label class="field">New password
+          <input name="next" type="password" required minlength="8" maxlength="200" autocomplete="new-password" />
+        </label>
+        <label class="field">New password again
+          <input name="again" type="password" required minlength="8" maxlength="200" autocomplete="new-password" />
+        </label>
+        <p class="error small hidden" id="err" role="alert"></p>
+        <button class="btn primary" id="submit">Save and log in</button>
+      </form>
+    </div>
+  </main>
+  <script type="module" src="/reset.js"></script>
+</body>
+</html>
